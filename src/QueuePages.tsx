@@ -88,16 +88,28 @@ export function QueuePages({
   expanded?: number | null;
 }) {
   const [showAll, setShowAll] = useState(false);
+  const [compactHeight, setCompactHeight] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-height: 800px)").matches : false,
+  );
   const items = Children.toArray(children);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-height: 800px)");
+    const sync = () => setCompactHeight(mq.matches);
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   useEffect(() => {
     setShowAll(false);
   }, [filter]);
 
-  const hasMore = ids.length > 4;
-  const visibleCount = hasMore && !showAll ? 4 : ids.length;
+  const collapsedLimit = compactHeight ? 3 : 4;
+  const hasMore = ids.length > collapsedLimit;
+  const visibleCount = hasMore && !showAll ? collapsedLimit : ids.length;
   const displayed = items.slice(0, visibleCount);
-  const hiddenCount = Math.max(0, ids.length - 4);
+  const hiddenCount = Math.max(0, ids.length - collapsedLimit);
 
   return (
     <>

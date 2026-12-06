@@ -57,6 +57,7 @@ export function BandwidthWave({
   const testSessionRef = useRef(0);
   const highestTestIdRef = useRef(0);
   const testPeakRef = useRef(0);
+  const testAvgRef = useRef(0);
   const onSpeedTestSampleRef = useRef(onSpeedTestSample);
   onSpeedTestSampleRef.current = onSpeedTestSample;
 
@@ -79,6 +80,14 @@ export function BandwidthWave({
   }, [effectiveBps, sessionPeakBps]);
 
   useEffect(() => {
+    if (active) {
+      setTestResultAvg(null);
+      setTestResultPeak(null);
+      setTestAvgBps(0);
+    }
+  }, [active]);
+
+  useEffect(() => {
     if (!desktop || demoMode) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -96,10 +105,14 @@ export function BandwidthWave({
       if (tickPeak > testPeakRef.current) {
         testPeakRef.current = tickPeak;
       }
+      const tickAvg = (tick.avg_bps ?? 0) > 0 ? tick.avg_bps! : liveBps;
+      if (!tick.cancelled && tickAvg > 0) {
+        testAvgRef.current = tickAvg;
+        setTestAvgBps(tickAvg);
+      }
 
       if (!tick.done) {
         setTestBps(liveBps);
-        setTestAvgBps(tick.avg_bps ?? liveBps);
         onSpeedTestSampleRef.current?.(liveBps);
       }
       if (tick.peak_bps > 0) {
@@ -107,6 +120,13 @@ export function BandwidthWave({
       }
       if (tick.done && !tick.cancelled) {
         setTestBps(0);
+        if (testAvgRef.current > 0) {
+          setTestResultAvg(testAvgRef.current);
+        }
+        if (testPeakRef.current > 0) {
+          setTestResultPeak(testPeakRef.current);
+          setSessionPeakBps((prev) => Math.max(prev, testPeakRef.current));
+        }
         onSpeedTestSampleRef.current?.(null);
       }
     })
@@ -118,7 +138,6 @@ export function BandwidthWave({
     return () => {
       disposed = true;
       unlisten?.();
-      window.clearTimeout(testResultTimerRef.current);
     };
   }, [demoMode]);
 
@@ -126,8 +145,8 @@ export function BandwidthWave({
     if (testing || active || rateBps >= 50_000) return;
     const mySession = ++testSessionRef.current;
     onSpeedTestError?.("");
-    window.clearTimeout(testResultTimerRef.current);
     testPeakRef.current = 0;
+    testAvgRef.current = 0;
     setTestResultPeak(null);
     setTestResultAvg(null);
     setTestAvgBps(0);
@@ -142,16 +161,15 @@ export function BandwidthWave({
           setTesting(false);
           setTestBps(0);
           onSpeedTestSampleRef.current?.(null);
-          const finalBps = result.download_bps;
-          const finalPeak = Math.max(testPeakRef.current, finalBps);
-          if (finalBps > 0 || finalPeak > 0) {
-            setTestResultAvg((prev) => prev ?? finalBps);
+          const finalAvg = result.download_bps > 0 ? result.download_bps : testAvgRef.current;
+          const finalPeak = Math.max(testPeakRef.current, finalAvg);
+          if (finalAvg > 0) {
+            setTestAvgBps(finalAvg);
+            setTestResultAvg(finalAvg);
+          }
+          if (finalPeak > 0) {
             setTestResultPeak(finalPeak);
-            window.clearTimeout(testResultTimerRef.current);
-            testResultTimerRef.current = window.setTimeout(() => {
-              setTestResultAvg(null);
-              setTestResultPeak(null);
-            }, 5000);
+            setSessionPeakBps((prev) => Math.max(prev, finalPeak));
           }
         })
         .catch((error) => {
@@ -175,22 +193,15 @@ export function BandwidthWave({
         setTesting(false);
         setTestBps(0);
         onSpeedTestSampleRef.current?.(null);
-        const sustained = simSamples
-          .filter((s) => s.t >= 2000 && s.bps > 0)
-          .map((s) => s.bps)
-          .sort((a, b) => a - b);
-        const trimmed = sustained.slice(Math.floor(sustained.length * 0.2));
+        const valid = simSamples.filter((s) => s.bps > 0).map((s) => s.bps);
         const finalAvg =
-          trimmed.length > 0
-            ? trimmed.reduce((a, b) => a + b, 0) / trimmed.length
+          valid.length > 0
+            ? valid.reduce((a, b) => a + b, 0) / valid.length
             : localPeak;
         setTestAvgBps(finalAvg);
         setTestResultAvg(finalAvg);
         setTestResultPeak(localPeak);
-        testResultTimerRef.current = window.setTimeout(() => {
-          setTestResultPeak(null);
-          setTestResultAvg(null);
-        }, 5000);
+        setSessionPeakBps((prev) => Math.max(prev, localPeak));
         return;
       }
       const p = elapsed / SPEED_TEST_MS;
@@ -200,17 +211,8 @@ export function BandwidthWave({
       const bps = Math.round(2.06e6 * ramp * jitter);
       localPeak = Math.max(localPeak, bps);
       simSamples.push({ t: elapsed, bps });
-      const curSustained = simSamples
-        .filter((s) => s.t >= 2000)
-        .map((s) => s.bps)
-        .sort((a, b) => a - b);
       const curAvg =
-        curSustained.length > 0
-          ? curSustained
-              .slice(Math.floor(curSustained.length * 0.2))
-              .reduce((a, b) => a + b, 0) /
-            Math.max(1, curSustained.length - Math.floor(curSustained.length * 0.2))
-          : bps;
+        simSamples.reduce((acc, s) => acc + s.bps, 0) / Math.max(1, simSamples.length);
       setTestBps(bps);
       setTestAvgBps(curAvg);
       setSessionPeakBps((prev) => Math.max(prev, bps));
@@ -278,7 +280,11 @@ export function BandwidthWave({
     sessionPeakBps,
     onUpdateSessionPeak: (bps) =>
       setSessionPeakBps((prev) => Math.max(prev, bps)),
-    onResetSessionPeak: () => setSessionPeakBps(effectiveBps),
+    onResetSessionPeak: () => {
+      testPeakRef.current = effectiveBps;
+      setSessionPeakBps(effectiveBps);
+      setTestResultPeak(null);
+    },
     pingOn,
     lastPingMs,
     pingTitle: pingOn && pingTarget ? `Your PC → ${pingTarget} · TCP connect, port 443`

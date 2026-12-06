@@ -1140,20 +1140,25 @@ export function SignalField3D({
                       </JellyGlassButton>
                     </>
                   ) : testResultAvg !== null || testResultPeak !== null ? (
-                    <motion.div
-                      className="speedtest-result-chip"
-                      title={
-                        testResultPeak !== null
-                          ? `Sustained Avg: ${formatSpeedValue(testResultAvg ?? testResultPeak, speedUnit)} ${speedUnitLabel(speedUnit)} · Peak: ${formatSpeedValue(testResultPeak, speedUnit)} ${speedUnitLabel(speedUnit)}`
-                          : undefined
-                      }
-                      initial={{ scale: 0.92, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      exit={{ scale: 0.95, opacity: 0 }}
-                    >
-                      <Gauge size={12} />
-                      Avg {formatSpeedValue(testResultAvg ?? testResultPeak ?? 0, speedUnit)} {speedUnitLabel(speedUnit)}
-                    </motion.div>
+                    <>
+                      <motion.div
+                        className="speedtest-result-chip"
+                        title={
+                          testResultPeak !== null
+                            ? `Avg (start to end): ${formatSpeedValue(testResultAvg ?? testResultPeak, speedUnit)} ${speedUnitLabel(speedUnit)} · Peak: ${formatSpeedValue(testResultPeak, speedUnit)} ${speedUnitLabel(speedUnit)}`
+                            : undefined
+                        }
+                        initial={{ scale: 0.92, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.95, opacity: 0 }}
+                      >
+                        <Gauge size={12} />
+                        Avg {formatSpeedValue(testResultAvg ?? testResultPeak ?? 0, speedUnit)} {speedUnitLabel(speedUnit)}
+                      </motion.div>
+                      <JellyGlassButton className="speedtest-pill" onClick={onStartSpeedTest}>
+                        <span>Retest</span>
+                      </JellyGlassButton>
+                    </>
                   ) : (
                     <JellyGlassButton className="speedtest-pill" onClick={onStartSpeedTest}>
                       <Gauge size={12} />

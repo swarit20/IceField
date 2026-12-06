@@ -296,15 +296,21 @@ pub async fn tune(
     Ok(())
 }
 #[tauri::command]
-pub async fn cancel_transfer(e: State<'_, Engine>, id: i64) -> Reply<()> {
-    remove_transfer(e, id, Some(false)).await
+pub async fn cancel_transfer(
+    e: State<'_, Engine>,
+    yt: State<'_, crate::youtube::YoutubeState>,
+    id: i64,
+) -> Reply<()> {
+    remove_transfer(e, yt, id, Some(false)).await
 }
 #[tauri::command]
 pub async fn remove_transfer(
     e: State<'_, Engine>,
+    yt: State<'_, crate::youtube::YoutubeState>,
     id: i64,
     delete_file: Option<bool>,
 ) -> Reply<()> {
+    yt.cancel(id).await;
     let _control = e.control.lock().await;
     remove_transfer_locked(&e, id, delete_file.unwrap_or(false)).await
 }

@@ -14,5 +14,6 @@ installer/assets/payload.zip
 store-assets/chrome/real-inputs/
 *.log
 src-tauri/gen/
+src-tauri/bin/
 
 src-tauri/windows/generated/

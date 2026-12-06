@@ -83,18 +83,47 @@ pub async fn start_download(
 #[tauri::command]
 pub async fn transfer_action(
     e: State<'_, Engine>,
+    yt: State<'_, crate::youtube::YoutubeState>,
     id: i64,
     action: String,
     url: Option<String>,
     budget: Option<i64>,
 ) -> Result<(), String> {
+    if action == "pause" && yt.cancel(id).await {
+        let _control = e.control.lock().await;
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        sqlx::query("UPDATE downloads SET status='paused', error=NULL, updated_ms=? WHERE id=? AND status IN ('active','probing','queued')")
+            .bind(ms)
+            .bind(id)
+            .execute(&e.db)
+            .await
+            .map_err(|err| err.to_string())?;
+        return Ok(());
+    }
     let _control = e.control.lock().await;
     match action.as_str() {
         "pause" => {
             e.pause(id).await;
             Ok(())
         }
-        "resume" => e.start(id).await.map_err(report),
+        "resume" => {
+            let source_url: Option<String> =
+                sqlx::query_scalar("SELECT source_url FROM downloads WHERE id=?")
+                    .bind(id)
+                    .fetch_optional(&e.db)
+                    .await
+                    .map_err(|err| err.to_string())?;
+            if source_url
+                .as_deref()
+                .is_some_and(crate::youtube::is_youtube_url)
+            {
+                return Err("Restart paused YouTube downloads by pasting the link again.".into());
+            }
+            e.start(id).await.map_err(report)
+        }
         "refresh" => e
             .refresh(
                 id,

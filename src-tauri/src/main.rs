@@ -15,6 +15,7 @@ mod queue_power;
 mod space;
 mod storage;
 mod updates;
+mod youtube;
 use tauri_plugin_notification::NotificationExt;
 
 use serde::Serialize;
@@ -99,12 +100,14 @@ fn main() {
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Updates::default())
         .manage(completion::Confirmations::default())
         .manage(browser::Connections::default())
         .manage(intake::Drafts::default())
         .manage(net_probe::SpeedTestState::default())
+        .manage(youtube::YoutubeState::default())
         .setup(|app| {
             let custom_profile = std::env::var_os("SWIFTFETCH_DATA_DIR");
             let profile = match custom_profile.as_ref() {
@@ -355,7 +358,9 @@ fn main() {
             dashboard::cancel_power,
             net_probe::measure_ping,
             net_probe::run_speed_test,
-            net_probe::cancel_speed_test
+            net_probe::cancel_speed_test,
+            youtube::probe_youtube_media,
+            youtube::enqueue_youtube_download
         ])
         .build(tauri::generate_context!())
         .expect("SignalField could not start")

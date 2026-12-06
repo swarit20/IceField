@@ -88,7 +88,10 @@ export function BuildVersion({ simulatedUpdate = null }: BuildVersionProps) {
       onClick={event => {
         if (!desktop) return;
         event.preventDefault();
-        void invoke("open_challenge_page", { url: releaseUrl }).catch(console.error);
+        event.stopPropagation();
+        void invoke("open_challenge_page", { url: releaseUrl }).catch(() => {
+          window.open(releaseUrl, "_blank", "noopener,noreferrer");
+        });
       }}
       title={updateAvailable ? `Update available (v${latestVersion}) — View latest release on GitHub` : "View latest release on GitHub"}>
       {updateAvailable ? `Update Available • v${latestVersion}` : `SignalField v${version}`}

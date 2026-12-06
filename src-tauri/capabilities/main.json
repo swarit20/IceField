@@ -11,6 +11,8 @@
     "core:app:allow-version",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "core:event:allow-emit",
+    "core:event:allow-emit-to",
     "core:window:allow-close",
     "core:window:allow-set-size",
     "core:window:allow-outer-position",
@@ -24,6 +26,23 @@
     "core:window:allow-is-maximized",
     "core:window:allow-is-fullscreen",
     "core:window:allow-start-dragging",
-    "core:window:allow-set-focus"
+    "core:window:allow-set-focus",
+    "opener:allow-open-url",
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "bin/yt-dlp",
+          "sidecar": true,
+          "args": true
+        },
+        {
+          "name": "bin/ffmpeg",
+          "sidecar": true,
+          "args": true
+        }
+      ]
+    },
+    "shell:allow-kill"
   ]
 }

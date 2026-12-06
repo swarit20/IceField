@@ -278,10 +278,12 @@ export function SignalField2D({
     ? testAvgBps > 0
       ? testAvgBps
       : effectiveBps
-    : testResultAvg !== null && !active
-      ? testResultAvg
-      : rollingAvgBps;
-  const peakBps = Math.max(sessionPeakBps, effectiveBps);
+    : active
+      ? rollingAvgBps
+      : testResultAvg !== null
+        ? testResultAvg
+        : 0;
+  const peakBps = Math.max(sessionPeakBps, effectiveBps, testResultPeak ?? 0);
 
   const barMbpsList = bars2D.map((v) => v * 8);
   const maxBarMbps = Math.max(...barMbpsList, liveMBps * 8, 0);
@@ -310,13 +312,10 @@ export function SignalField2D({
 
   const isIdleAtRest =
     !testing &&
-    testResultAvg === null &&
-    testResultPeak === null &&
     !active &&
     rateBps < 50_000 &&
     effectiveBps < 50_000;
-  const showTopRightTestStatus =
-    testing || testResultAvg !== null || testResultPeak !== null;
+  const showTopRightTestStatus = testing;
 
   const snapLatRounded = snapshotFrozen?.ping == null ? 0 : Math.round(snapshotFrozen.ping);
   const snapStatusLabel = snapshotFrozen?.testing ? "Testing" : snapshotFrozen?.capped ? "Throttled" : null;

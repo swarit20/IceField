@@ -40,6 +40,10 @@
     }
   },
   "bundle": {
+    "externalBin": [
+      "bin/yt-dlp",
+      "bin/ffmpeg"
+    ],
     "resources": {
       "windows/signalfield.chromium.json": "signalfield.chromium.json",
       "windows/signalfield.mozilla.json": "signalfield.mozilla.json",

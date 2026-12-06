@@ -103,7 +103,7 @@
 .show-more-wrap {
   display: flex;
   justify-content: center;
-  padding-top: 6px;
+  padding-top: 2px;
 }
 .show-more-pill {
   display: inline-flex;
@@ -319,6 +319,8 @@
   z-index: 20;
 }
 .dashboard-window .build-version {
+  position: relative;
+  z-index: 25;
   flex: none;
   align-self: flex-end;
   margin: 0 20px 9px 0;
@@ -425,11 +427,11 @@
 }
 @media (max-height: 825px) {
   .dashboard-window .desk-layout {
-    padding-top: 10px;
+    padding-top: 8px;
     padding-bottom: 4px;
   }
   .dashboard-window .deskmain::before {
-    flex-basis: 18px;
+    flex-basis: 6px;
   }
   .dashboard-window .deskheading {
     margin: 0 0 6px;
@@ -438,15 +440,15 @@
     font-size: clamp(23px, 2.5vw, 28px);
   }
   .dashboard-window .telemetry {
-    min-height: clamp(174px, 23.8vh, 208px);
-    margin-bottom: 22px;
-    padding: 13px 18px;
+    min-height: clamp(160px, 21.6vh, 188px);
+    margin-bottom: 14px;
+    padding: 12px 18px;
   }
   .dashboard-window .hero-rate strong {
     font-size: clamp(26px, 3vw, 35px);
   }
   .dashboard-window .command-strip {
-    margin-bottom: 17px;
+    margin-bottom: 12px;
   }
   .dashboard-window .listtitle {
     margin-bottom: 6px;
@@ -871,4 +873,423 @@ dialog.intake-panel {
   .dashboard-window header.desktitle {
     height: 48px;
   }
+}
+
+/* YouTube Downloader Modal & Drag-Drop Overlay (100% bound to SignalField theme variables & Sidebar DropletLens physics) */
+.yt-download-dialog {
+  width: min(568px, calc(100vw - 24px));
+  max-height: calc(100dvh - 22px);
+  overflow: hidden;
+  padding: 0;
+  color: var(--text);
+}
+
+.yt-download-dialog::backdrop {
+  background: color-mix(in srgb, var(--midnight) 34%, transparent);
+  backdrop-filter: none;
+}
+
+.yt-modal-shell {
+  display: grid;
+  max-height: calc(100dvh - 22px);
+}
+
+.yt-modal-head .yt-head-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.yt-head-copy h2 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -0.5px;
+}
+
+.yt-head-copy p {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.yt-content {
+  max-height: calc(100dvh - 138px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  gap: 12px;
+}
+
+.yt-probing-card {
+  gap: 14px;
+}
+
+.yt-shimmer-hero {
+  display: grid;
+  grid-template-columns: 144px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.yt-shimmer-thumb {
+  height: 81px;
+  border-radius: 10px;
+}
+
+.yt-shimmer-lines {
+  display: grid;
+  gap: 8px;
+}
+
+.yt-shimmer-title {
+  height: 16px;
+  width: 92%;
+  border-radius: 8px;
+}
+
+.yt-shimmer-sub {
+  height: 12px;
+  width: 55%;
+  border-radius: 7px;
+}
+
+.yt-shimmer-badge {
+  height: 22px;
+  width: 116px;
+  border-radius: 999px;
+}
+
+.yt-shimmer-pills {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.yt-shimmer-pills span {
+  height: 46px;
+  border-radius: 14px;
+}
+
+.yt-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--soft) 15%,
+    color-mix(in srgb, var(--cyan) 22%, var(--soft)) 50%,
+    var(--soft) 85%
+  );
+  background-size: 220% 100%;
+  animation: yt-shimmer-sweep 1.35s ease-in-out infinite;
+}
+
+@keyframes yt-shimmer-sweep {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+.yt-probing-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.yt-error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 0;
+  padding: 11px 13px;
+  font-size: 12px;
+}
+
+.yt-error-banner p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.yt-media-card {
+  display: grid;
+  grid-template-columns: 144px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px;
+  align-items: center;
+}
+
+.yt-thumb {
+  position: relative;
+  width: 144px;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--soft);
+}
+
+.yt-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.yt-thumb-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--label);
+}
+
+.yt-duration {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font: 650 10px var(--mono);
+  color: var(--ice);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, var(--midnight));
+  box-shadow: var(--specular);
+}
+
+.yt-media-meta {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.yt-media-title {
+  font-size: 13.5px;
+  font-weight: 680;
+  line-height: 1.3;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.yt-media-uploader {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.yt-size-badge {
+  justify-self: start;
+  margin-top: 2px;
+}
+
+/* Segmented Mode Track & Option Pills using identical Sidebar DropletLens transition */
+.yt-droplet-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  box-shadow: var(--specular);
+}
+
+.desk .yt-droplet-btn {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+  transition:
+    transform 0.22s ease,
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.desk .yt-droplet-btn:hover:not(:disabled) {
+  transform: translateY(-0.5px);
+}
+
+.desk .yt-droplet-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.desk .yt-droplet-btn > svg,
+.desk .yt-droplet-btn > span:not(.droplet-lens) {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.desk .yt-mode-btn {
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.desk .yt-option-btn {
+  justify-content: flex-start;
+  padding: 8px 16px;
+  border-color: color-mix(in srgb, var(--line) 80%, transparent);
+  background: color-mix(in srgb, var(--panel) 48%, transparent);
+}
+
+.desk .yt-res-btn {
+  border-radius: 18px;
+  padding: 8px 12px;
+}
+
+.desk .yt-droplet-btn:hover:not(.chosen):not(:disabled) {
+  background: color-mix(in srgb, var(--surface) 76%, var(--soft));
+  border-color: color-mix(in srgb, var(--cyan) 32%, var(--line));
+  color: var(--text);
+}
+
+.desk .yt-droplet-btn.chosen,
+.desk .yt-droplet-btn.chosen:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ice);
+}
+
+.desk .yt-droplet-btn .yt-active-pill {
+  border-radius: inherit;
+}
+
+.yt-section {
+  display: grid;
+  gap: 7px;
+}
+
+.yt-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.yt-section-head span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+
+.yt-section-head small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.yt-pill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+}
+
+.yt-audio-grid,
+.yt-format-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.yt-pill-copy {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  min-width: 0;
+}
+
+.yt-pill-copy strong {
+  font-size: 12.5px;
+  font-weight: 640;
+  color: var(--text);
+}
+
+.yt-droplet-btn.chosen .yt-pill-copy strong {
+  color: var(--ice);
+  font-weight: 680;
+}
+
+.yt-pill-copy small {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.yt-browse-pill {
+  padding: 7px 11px;
+}
+
+.yt-submit-error {
+  margin: 0;
+}
+
+.yt-footer-actions {
+  margin-top: 2px;
+  padding-top: 4px;
+}
+
+.yt-footer-actions > button:first-child {
+  margin-right: 0;
+}
+
+.yt-total-readout {
+  margin-right: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.yt-total-readout strong {
+  font-family: var(--mono);
+  color: var(--ice);
+}
+
+.yt-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--midnight) 36%, transparent);
+  pointer-events: none;
+}
+
+.yt-drop-card {
+  width: min(410px, calc(100vw - 32px));
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: 28px 34px;
+  text-align: center;
+  color: var(--text);
+  border: 1.5px dashed color-mix(in srgb, var(--cyan) 76%, var(--line));
+}
+
+.yt-drop-mark {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+}
+
+.yt-drop-card strong {
+  font-size: 16px;
+}
+
+.yt-drop-card small {
+  font-size: 12px;
+  color: var(--muted);
 }

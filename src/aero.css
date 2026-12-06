@@ -486,3 +486,9 @@
 .connected-browsers li i { width:6px; height:6px; background:#53a779; border-radius:50%; }
 .extension-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .extension-actions .offline-extension { margin-right: auto; }
+
+.dashboard-window.aero:has(> .build-version.is-update) {
+  --rim: linear-gradient(128deg, rgba(254, 202, 202, 0.85) 4%, rgba(239, 68, 68, 0.56) 44%, rgba(220, 38, 38, 0.48) 76%, rgba(255, 255, 255, 0.72) 100%);
+  --cobalt: #dc2626;
+  --lg-prism-rose: rgba(239, 68, 68, 0.34);
+}

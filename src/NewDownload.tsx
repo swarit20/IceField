@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { emitTo } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "framer-motion";
+import { isYouTubeUrl } from "./youtube";
 import {
   ArrowDownToLine,
   Check,
@@ -103,11 +105,13 @@ export function NewDownload({
   d,
   initial = "",
   native = false,
+  onYouTube,
   close,
 }: {
   d: Desk;
   initial?: string;
   native?: boolean;
+  onYouTube?: (url: string) => void;
   close: () => void;
 }) {
   const [url, setUrl] = useState(initial),
@@ -163,7 +167,28 @@ export function NewDownload({
       if (serial === generation.current) working(null);
     }
   }
+  async function handoffYouTube(raw: string): Promise<boolean> {
+    const clean = raw.trim();
+    if (!isYouTubeUrl(clean)) return false;
+    if (onYouTube) {
+      onYouTube(clean);
+      close();
+      return true;
+    }
+    if (native && desktop && !fromBrowser) {
+      try {
+        await emitTo("main", "yt-open", clean);
+        close();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
   async function inspect(raw: string) {
+    if (await handoffYouTube(raw)) return;
     const serial = ++generation.current;
     const link = raw.trim();
     setInfo(null);
@@ -531,6 +556,11 @@ export function NewDownload({
                   onPaste={(event) => {
                     const original = event.clipboardData.getData("text");
                     const text = pastedLinks(original);
+                    if (isYouTubeUrl(text)) {
+                      event.preventDefault();
+                      void handoffYouTube(text);
+                      return;
+                    }
                     if (original !== text && !isBatchPaste(text)) {
                       event.preventDefault(); generation.current++; setInfo(null); setUrl(text); report(""); return;
                     }

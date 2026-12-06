@@ -12,7 +12,6 @@ use tokio_util::sync::CancellationToken;
 const STREAM_COUNT: usize = 6;
 const SPEED_TEST_DURATION_MS: u64 = 20_000;
 const TICK_INTERVAL_MS: u64 = 250;
-const WARMUP_DISCARD_SECS: f64 = 2.0;
 // Provider-operated OVH OpenSpeedTest and public LibreSpeed measurement routes.
 struct Server {
     city: &'static str,
@@ -382,7 +381,6 @@ async fn download_run(app: Option<&tauri::AppHandle>, parent: &CancellationToken
     let mut smooth_bps = 0.0f64;
     let mut peak_bps = 0.0f64;
     let mut avg_bps = 0.0f64;
-    let mut baseline = None;
 
     loop {
         let sleep_cancelled = cancel
@@ -443,11 +441,8 @@ async fn download_run(app: Option<&tauri::AppHandle>, parent: &CancellationToken
             return Err(Duration::from_secs(retry_secs.load(Ordering::Relaxed)));
         }
 
-        if elapsed_secs >= WARMUP_DISCARD_SECS && cur > 0 {
-            let (start, bytes) = *baseline.get_or_insert((now, cur));
-            if now > start {
-                avg_bps = (cur - bytes) as f64 / (now - start).as_secs_f64();
-            }
+        if elapsed_secs > 0.05 && cur > 0 {
+            avg_bps = cur as f64 / elapsed_secs;
         }
 
         smooth_bps = if smooth_bps <= 0.0 {

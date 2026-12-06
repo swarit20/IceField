@@ -37,6 +37,7 @@ import {
   Square,
   Trash2,
   X,
+  Youtube,
 } from "lucide-react";
 import { afterPaint, desktop, windowAction } from "./platform";
 import {
@@ -72,7 +73,16 @@ import { PackageCard } from "./PackageCard";
 import { BatchPreview, pastedLinks, isBatchPaste, previewBatch, startBatch, type BatchPlan } from "./BatchPreview";
 import { BandwidthWave, type SignalFieldMode } from "./SignalField";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { BuildVersion } from "./BuildVersion";
+import { YouTubeDownloadModal } from "./components/YouTubeDownloadModal";
+import {
+  extractSingleHttpUrl,
+  extractYouTubeUrlFromText,
+  isYouTubeUrl,
+  SIMULATION_YOUTUBE_SAMPLE,
+  type YouTubeProbe,
+} from "./youtube";
 import { LATEST_RELEASE_URL } from "./constants";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./theme.css";
@@ -404,10 +414,12 @@ function DemoTools({
   d,
   simulateUpdate,
   onToggleSimulateUpdate,
+  onPreviewYouTube,
 }: {
   d: Desk;
   simulateUpdate: boolean;
   onToggleSimulateUpdate: () => void;
+  onPreviewYouTube: () => void;
 }) {
   const [open, show] = useState(false),
     [chosen, set] = useState(1);
@@ -429,6 +441,9 @@ function DemoTools({
           {!d.demo ? (
             <div className="pills">
               <button onClick={() => d.preview(true)}>Enter simulation</button>
+              <button type="button" onClick={onPreviewYouTube}>
+                <Youtube size={11} /> Preview YouTube Modal
+              </button>
               <button
                 type="button"
                 aria-pressed={simulateUpdate}
@@ -478,6 +493,9 @@ function DemoTools({
                   }
                 >
                   Add simulated transfer
+                </button>
+                <button type="button" onClick={onPreviewYouTube}>
+                  <Youtube size={11} /> Preview YouTube Modal
                 </button>
                 <button
                   type="button"
@@ -536,10 +554,22 @@ function App() {
     [query, search] = useState(""),
     [url, paste] = useState(""),
     [popup, setPopup] = useState<"add" | "speed" | null>(null),
+    [youtubeSample, setYoutubeSample] = useState<YouTubeProbe | null>(() =>
+      new URLSearchParams(location.search).has("previewYoutube")
+        ? SIMULATION_YOUTUBE_SAMPLE
+        : null,
+    ),
+    [youtubeUrl, setYoutubeUrl] = useState<string | null>(() =>
+      new URLSearchParams(location.search).has("previewYoutube")
+        ? SIMULATION_YOUTUBE_SAMPLE.url
+        : null,
+    ),
+    [dragUrlOverlay, setDragUrlOverlay] = useState(false),
     [expanded, expand] = useState<number | null>(null),
     [narrow, menu] = useState(false),
     [testHistory, setTestHistory] = useState<number[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
   const [sortOrder, setSortOrder] = useState<QueueSort>(readQueueSort);
   const params = new URLSearchParams(location.search);
   const completeId =
@@ -551,7 +581,120 @@ function App() {
     nativeHud = desktop && requested !== null,
     hadJob = useRef(false);
   const packageHudId = desktop && params.has("packageHud") ? Number(params.get("packageHud")) : null;
+  const isDashboardView =
+    completeId === null &&
+    !settingsWindow &&
+    !nativeHud &&
+    !nativeIntake &&
+    packageHudId === null;
   const [edgeToEdge, setEdgeToEdge] = useState(false);
+
+  useEffect(() => {
+    if (!isDashboardView) return;
+    let alive = true;
+    const stopYtListen = desktop
+      ? listen<string>("yt-open", ({ payload }) => {
+          if (alive && isYouTubeUrl(payload)) {
+            setPopup(null);
+            setYoutubeSample(null);
+            setYoutubeUrl(payload.trim());
+          }
+        })
+      : undefined;
+
+    const hasLinkPayload = (dt: DataTransfer | null) =>
+      Boolean(
+        dt &&
+          (dt.types.includes("text/uri-list") ||
+            dt.types.includes("text/plain")),
+      );
+
+    const onGlobalPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest("input, textarea, select, [contenteditable='true']")
+      ) {
+        return;
+      }
+      if (popup || youtubeUrl || confirmClear || batch) return;
+      const text = event.clipboardData?.getData("text") || "";
+      const yt = extractYouTubeUrlFromText(text);
+      if (yt) {
+        event.preventDefault();
+        setYoutubeSample(null);
+        setYoutubeUrl(yt);
+      }
+    };
+
+    const onDragEnter = (event: DragEvent) => {
+      if (!hasLinkPayload(event.dataTransfer)) return;
+      event.preventDefault();
+      dragDepthRef.current += 1;
+      setDragUrlOverlay(true);
+    };
+
+    const onDragOver = (event: DragEvent) => {
+      if (!hasLinkPayload(event.dataTransfer)) return;
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "copy";
+      }
+      setDragUrlOverlay(true);
+    };
+
+    const onDragLeave = () => {
+      if (dragDepthRef.current <= 0) return;
+      dragDepthRef.current -= 1;
+      if (dragDepthRef.current === 0) {
+        setDragUrlOverlay(false);
+      }
+    };
+
+    const onDrop = (event: DragEvent) => {
+      dragDepthRef.current = 0;
+      setDragUrlOverlay(false);
+      const dt = event.dataTransfer;
+      if (!hasLinkPayload(dt)) return;
+      const uriList = dt?.getData("text/uri-list") || "";
+      const plain = dt?.getData("text/plain") || "";
+      const yt =
+        extractYouTubeUrlFromText(uriList) ||
+        extractYouTubeUrlFromText(plain);
+      if (yt) {
+        event.preventDefault();
+        setPopup(null);
+        setYoutubeSample(null);
+        setYoutubeUrl(yt);
+        return;
+      }
+      const otherUrl =
+        extractSingleHttpUrl(uriList) || extractSingleHttpUrl(plain);
+      if (otherUrl) {
+        event.preventDefault();
+        if (desktop && !d.demo) {
+          void d.run(() => invoke("open_intake", { url: otherUrl }));
+        } else {
+          paste(otherUrl);
+          setPopup("add");
+        }
+      }
+    };
+
+    window.addEventListener("paste", onGlobalPaste);
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      alive = false;
+      window.removeEventListener("paste", onGlobalPaste);
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+      void stopYtListen?.then((stop) => stop()).catch(() => {});
+    };
+  }, [isDashboardView, popup, youtubeUrl, confirmClear, batch, d.demo]);
   useEffect(() => {
     if (!desktop || getCurrentWindow().label !== "main") return;
     const win = getCurrentWindow();
@@ -1014,9 +1157,16 @@ function App() {
                     className="omnibar-inline"
                     onSubmit={(e) => {
                       e.preventDefault();
+                      const trimmed = url.trim();
+                      if (isYouTubeUrl(trimmed)) {
+                        setYoutubeSample(null);
+                        setYoutubeUrl(trimmed);
+                        paste("");
+                        return;
+                      }
                       if (desktop && !d.demo) {
                         void d.run(async () => {
-                          await invoke("open_intake", { url: url.trim() });
+                          await invoke("open_intake", { url: trimmed });
                           paste("");
                         });
                       } else setPopup("add");
@@ -1029,7 +1179,17 @@ function App() {
                       onChange={(e) => paste(e.target.value)}
                       onPaste={(e) => {
                         const original = e.clipboardData.getData("text");
-                    const text = pastedLinks(original);
+                        const text = pastedLinks(original);
+                        const yt =
+                          extractYouTubeUrlFromText(text) ||
+                          (isYouTubeUrl(text.trim()) ? text.trim() : null);
+                        if (yt) {
+                          e.preventDefault();
+                          paste("");
+                          setYoutubeSample(null);
+                          setYoutubeUrl(yt);
+                          return;
+                        }
                     if (original !== text && !isBatchPaste(text)) {
                       e.preventDefault(); paste(text); return;
                     }
@@ -1163,6 +1323,11 @@ function App() {
                     d={d}
                     simulateUpdate={simulateUpdate}
                     onToggleSimulateUpdate={() => setSimulateUpdate((v) => !v)}
+                    onPreviewYouTube={() => {
+                      setPopup(null);
+                      setYoutubeSample(SIMULATION_YOUTUBE_SAMPLE);
+                      setYoutubeUrl(SIMULATION_YOUTUBE_SAMPLE.url);
+                    }}
                   />
                 )}
               </main>
@@ -1216,10 +1381,40 @@ function App() {
               <NewDownload
                 d={d}
                 initial={url}
+                onYouTube={(yt) => {
+                  setPopup(null);
+                  setYoutubeSample(null);
+                  setYoutubeUrl(yt);
+                }}
                 close={() => {
                   setPopup(null);
                 }}
               />
+            )}
+            {youtubeUrl && (
+              <YouTubeDownloadModal
+                url={youtubeUrl}
+                sampleData={youtubeSample}
+                onClose={() => {
+                  setYoutubeUrl(null);
+                  setYoutubeSample(null);
+                }}
+                onSimulateEnqueue={async (req) => {
+                  if (!d.demo) d.preview(true);
+                  await d.run(() => d.add(`${req.url}#${req.format}`, false, 8));
+                }}
+              />
+            )}
+            {dragUrlOverlay && (
+              <div className="yt-drop-overlay" aria-live="polite">
+                <div className="intake-panel glass lg-refract-bar yt-drop-card">
+                  <span className="intake-mark yt-drop-mark" aria-hidden="true">
+                    <Youtube size={26} />
+                  </span>
+                  <strong>Drop YouTube or Download Link</strong>
+                  <small>Release to choose resolution &amp; format</small>
+                </div>
+              </div>
             )}
             {hudJob && (
               <Hud

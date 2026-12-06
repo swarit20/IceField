@@ -54,3 +54,11 @@ npm run tauri build
 ```
 
 For isolated testing, set `SWIFTFETCH_DATA_DIR` to an absolute writable directory before launching `SignalField.exe`.
+
+### Native YouTube Sidecars (`src-tauri/bin/`)
+
+SignalField bundles `yt-dlp` and `ffmpeg` via Tauri `externalBin` (`bin/yt-dlp` and `bin/ffmpeg`). Large sidecar binaries are ignored in `.gitignore` under `src-tauri/bin/`. Before running `npm run tauri dev` or `npm run tauri build`, place the matching target-triple executables in `src-tauri/bin/`:
+
+- **Windows (`x86_64`):** `yt-dlp-x86_64-pc-windows-msvc.exe` and `ffmpeg-x86_64-pc-windows-msvc.exe`
+- **macOS (Apple Silicon):** `yt-dlp-aarch64-apple-darwin` and `ffmpeg-aarch64-apple-darwin` (`chmod +x`)
+- **macOS (Intel):** `yt-dlp-x86_64-apple-darwin` and `ffmpeg-x86_64-apple-darwin` (`chmod +x`)

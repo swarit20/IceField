@@ -24,6 +24,15 @@ function syncOutputs(stagedExe, nativeHostStaged, extSrc, tmpl, regCmd) {
     }
   }
   copyFileSync(stagedExe, join(outputsDir, "SignalField.exe"));
+  for (const [srcName, dstName] of [
+    ["yt-dlp-x86_64-pc-windows-msvc.exe", "yt-dlp.exe"],
+    ["ffmpeg-x86_64-pc-windows-msvc.exe", "ffmpeg.exe"],
+  ]) {
+    const binPath = join(root, "src-tauri", "bin", srcName);
+    if (existsSync(binPath)) {
+      copyFileSync(binPath, join(outputsDir, dstName));
+    }
+  }
   const portableHost = join(outputsDir, "swiftfetch-native-host.exe");
   copyFileSync(nativeHostStaged, portableHost);
   execFileSync(portableHost, ["--write-manifests"], {windowsHide:true});
@@ -64,6 +73,15 @@ function buildPayloadZip() {
 
   copyFileSync(stagedExe, join(payloadStaging, "SignalField.exe"));
   copyFileSync(nativeHostStaged, join(payloadStaging, "swiftfetch-native-host.exe"));
+  for (const [srcName, dstName] of [
+    ["yt-dlp-x86_64-pc-windows-msvc.exe", "yt-dlp.exe"],
+    ["ffmpeg-x86_64-pc-windows-msvc.exe", "ffmpeg.exe"],
+  ]) {
+    const binPath = join(root, "src-tauri", "bin", srcName);
+    if (existsSync(binPath)) {
+      copyFileSync(binPath, join(payloadStaging, dstName));
+    }
+  }
 
   const tmpl = join(root, "src-tauri", "windows", "native-host.template.json");
   if (existsSync(tmpl)) {
