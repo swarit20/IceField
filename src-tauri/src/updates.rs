@@ -29,10 +29,10 @@ pub struct GithubUpdateStatus {
 }
 
 impl GithubUpdateStatus {
-    fn up_to_date(current: &Version) -> Self {
+    fn up_to_date(current: &str) -> Self {
         Self {
             update_available: false,
-            latest_version: current.to_string(),
+            latest_version: current.trim().trim_start_matches(['v', 'V']).to_string(),
             release_url: LATEST_RELEASE_URL.to_string(),
         }
     }
@@ -108,13 +108,39 @@ fn safe_github_release_url(raw: Option<&str>) -> String {
         .unwrap_or_else(|| LATEST_RELEASE_URL.to_string())
 }
 
-fn parse_github_release(body: &[u8], current: &Version) -> anyhow::Result<GithubUpdateStatus> {
+fn parse_semver_tuple(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next()?.trim();
+    if core.is_empty() {
+        return None;
+    }
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = match parts.next() {
+        Some(part) if !part.is_empty() => part.parse::<u64>().ok()?,
+        _ => 0,
+    };
+    let patch = match parts.next() {
+        Some(part) if !part.is_empty() => part.parse::<u64>().ok()?,
+        _ => 0,
+    };
+    Some((major, minor, patch))
+}
+
+fn parse_github_release(body: &[u8], current_raw: &str) -> anyhow::Result<GithubUpdateStatus> {
     let payload: GithubReleasePayload = serde_json::from_slice(body)?;
-    let normalized = payload.tag_name.trim().trim_start_matches(['v', 'V']);
-    let latest = Version::parse(normalized)?;
+    let latest = parse_semver_tuple(&payload.tag_name)
+        .ok_or_else(|| anyhow::anyhow!("Invalid GitHub release tag: {}", payload.tag_name))?;
+    let current = parse_semver_tuple(current_raw)
+        .ok_or_else(|| anyhow::anyhow!("Invalid current app version: {current_raw}"))?;
+    let latest_version = format!("{}.{}.{}", latest.0, latest.1, latest.2);
+    println!(
+        "[SignalField Update] Parsed tag_name='{}' -> {} vs current={}",
+        payload.tag_name, latest_version, current_raw
+    );
     Ok(GithubUpdateStatus {
-        update_available: current.cmp_precedence(&latest).is_lt(),
-        latest_version: latest.to_string(),
+        update_available: latest > current,
+        latest_version,
         release_url: safe_github_release_url(payload.html_url.as_deref()),
     })
 }
@@ -134,21 +160,43 @@ async fn read_bounded_body(mut response: reqwest::Response) -> anyhow::Result<Ve
 async fn fetch_github_release(
     client: &reqwest::Client,
     api_url: &str,
-    current: &Version,
+    current_raw: &str,
 ) -> anyhow::Result<GithubUpdateStatus> {
     let response = client
         .get(api_url)
-        .header(reqwest::header::USER_AGENT, "SignalField")
+        .header(reqwest::header::USER_AGENT, "SignalField-Updater")
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .send()
-        .await?
-        .error_for_status()?;
+        .await
+        .map_err(|err| {
+            eprintln!(
+                "[SignalField Update] GitHub request failed (current={current_raw}): {err}"
+            );
+            err
+        })?;
+    let status = response.status();
+    if !status.is_success() {
+        eprintln!(
+            "[SignalField Update] GitHub API returned HTTP {status} for {api_url} (current={current_raw})"
+        );
+        anyhow::bail!("GitHub API returned HTTP {status}");
+    }
     let body = read_bounded_body(response).await?;
-    parse_github_release(&body, current)
+    let parsed = parse_github_release(&body, current_raw).map_err(|err| {
+        eprintln!(
+            "[SignalField Update] Failed to parse GitHub release JSON (status={status}, current={current_raw}): {err}"
+        );
+        err
+    })?;
+    println!(
+        "[SignalField Update] GitHub HTTP {status} | current={current_raw} | latest={} | update_available={}",
+        parsed.latest_version, parsed.update_available
+    );
+    Ok(parsed)
 }
 
 async fn refresh_github_update(app: &AppHandle, client: &reqwest::Client) -> Option<GithubUpdateStatus> {
-    let current = &app.package_info().version;
+    let current = env!("CARGO_PKG_VERSION");
     let status = fetch_github_release(client, GITHUB_RELEASES_API_URL, current)
         .await
         .ok()?;
@@ -287,15 +335,20 @@ pub async fn check_github_update(
     app: AppHandle,
     window: tauri::WebviewWindow,
     updates: State<'_, Updates>,
+    force: Option<bool>,
 ) -> Result<GithubUpdateStatus, String> {
     if window.label() != "main" {
         return Err("Updates are available from the main window.".into());
     }
-    if let Some(cached) = updates.github.lock().unwrap().clone() {
-        return Ok(cached);
+    if !force.unwrap_or(false) {
+        if let Some(cached) = updates.github.lock().unwrap().clone() {
+            return Ok(cached);
+        }
     }
-    let fallback = GithubUpdateStatus::up_to_date(&app.package_info().version);
+    let current = env!("CARGO_PKG_VERSION");
+    let fallback = GithubUpdateStatus::up_to_date(current);
     let Some(client) = build_update_client() else {
+        eprintln!("[SignalField Update] Failed to build reqwest client (current={current})");
         return Ok(fallback);
     };
     Ok(refresh_github_update(&app, &client)
@@ -376,9 +429,8 @@ mod tests {
 
     #[test]
     fn parses_newer_github_release_and_strips_leading_v() {
-        let current = Version::new(1, 0, 0);
         let body = br#"{"tag_name":"v1.0.1","html_url":"https://github.com/swarit20/SignalField/releases/tag/v1.0.1"}"#;
-        let status = parse_github_release(body, &current).unwrap();
+        let status = parse_github_release(body, "1.0.0").unwrap();
         assert!(status.update_available);
         assert_eq!(status.latest_version, "1.0.1");
         assert_eq!(
@@ -388,24 +440,40 @@ mod tests {
     }
 
     #[test]
+    fn compares_older_patch_against_new_major_release() {
+        let body = br#"{"tag_name":"v1.0.0","html_url":"https://github.com/swarit20/SignalField/releases/tag/v1.0.0"}"#;
+        let status = parse_github_release(body, "0.1.26").unwrap();
+        assert!(status.update_available);
+        assert_eq!(status.latest_version, "1.0.0");
+    }
+
+    #[test]
     fn reports_up_to_date_when_remote_tag_matches_or_is_older() {
-        let current = Version::new(1, 0, 0);
-        let same = parse_github_release(br#"{"tag_name":"v1.0.0"}"#, &current).unwrap();
+        let same = parse_github_release(br#"{"tag_name":"v1.0.0"}"#, "1.0.0").unwrap();
         assert!(!same.update_available);
         assert_eq!(same.latest_version, "1.0.0");
         assert_eq!(same.release_url, LATEST_RELEASE_URL);
 
-        let older = parse_github_release(br#"{"tag_name":"0.9.5"}"#, &current).unwrap();
+        let older = parse_github_release(br#"{"tag_name":"0.9.5"}"#, "1.0.0").unwrap();
         assert!(!older.update_available);
         assert_eq!(older.latest_version, "0.9.5");
     }
 
     #[test]
     fn falls_back_if_html_url_points_outside_repo_releases() {
-        let current = Version::new(1, 0, 0);
         let body = br#"{"tag_name":"v1.1.0","html_url":"https://evil.example/payload.exe"}"#;
-        let status = parse_github_release(body, &current).unwrap();
+        let status = parse_github_release(body, "1.0.0").unwrap();
         assert!(status.update_available);
         assert_eq!(status.release_url, LATEST_RELEASE_URL);
+    }
+
+    #[tokio::test]
+    #[ignore = "live network check against GitHub Releases API"]
+    async fn live_github_release_check() {
+        let client = build_update_client().expect("build_update_client");
+        let status = fetch_github_release(&client, GITHUB_RELEASES_API_URL, env!("CARGO_PKG_VERSION"))
+            .await
+            .expect("live GitHub release fetch");
+        assert!(!status.latest_version.is_empty());
     }
 }

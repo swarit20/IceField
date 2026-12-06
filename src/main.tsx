@@ -452,6 +452,12 @@ function DemoTools({
               >
                 Simulate GitHub Update
               </button>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent("signalfield:check-updates"))}
+              >
+                Check for Updates
+              </button>
             </div>
           ) : (
             <>
@@ -504,6 +510,12 @@ function DemoTools({
                   onClick={onToggleSimulateUpdate}
                 >
                   Simulate GitHub Update
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent("signalfield:check-updates"))}
+                >
+                  Check for Updates
                 </button>
                 {desktop && (
                   <button onClick={() => d.preview(false)}>
@@ -1333,6 +1345,7 @@ function App() {
               </main>
             </div>
             <BuildVersion
+              simulateUpdate={simulateUpdate}
               simulatedUpdate={
                 simulateUpdate
                   ? {
