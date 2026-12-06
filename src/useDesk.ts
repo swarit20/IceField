@@ -311,16 +311,36 @@ function seeded(): Snapshot {
     ),
     example(
       4,
+      "SignalField-1.0.2-Setup.exe",
+      "github.com",
+      "completed",
+      97.4e6,
+      1,
+      base - 4000,
+    ),
+    example(
+      5,
       "Night_Drive_Sessions.flac",
       "bandcamp.com",
       "failed",
       318e6,
       0.19,
-      base - 4000,
+      base - 5000,
+    ),
+    example(
+      6,
+      "Vulkan_SDK_Runtime.tar.gz",
+      "lunarg.com",
+      "completed",
+      412e6,
+      1,
+      base - 6000,
     ),
   ];
   s.items[2].av_status = "unavailable";
   s.items[2].av_details = "Optional antivirus check not run yet";
+  s.items[3].av_status = "clean";
+  s.items[5].av_status = "clean";
   s.free = 248e9;
   s.segments = s.items.flatMap(chunks);
   return s;

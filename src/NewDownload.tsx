@@ -22,7 +22,7 @@ import { desktop, fitPopupHeight, windowAction } from "./platform";
 import { type Desk, fmt, kind } from "./useDesk";
 import { typeIcons } from "./Controls";
 import { JellyGlassButton } from "./components/JellyGlassButton";
-import { BatchPreview, pastedLinks, isBatchPaste, previewBatch, startBatch, type BatchPlan } from "./BatchPreview";
+import { BatchPreview, pastedLinks, isBatchPaste, previewBatch, resolveBatchViaBrowser, startBatch, type BatchPlan } from "./BatchPreview";
 
 type Info = { package_part?: [number, string] | null; name: string; size: number | null; resumable: boolean; can_split?: boolean };
 type Collision = {
@@ -399,7 +399,26 @@ export function NewDownload({
       <AnimatePresence mode="wait" initial={false}>
         {batch ? (
           <section key="batch" className="intake-content intake-batch-preview">
-            <BatchPreview plan={batch} busy={!!busy} onCancel={() => { setBatch(null); report(""); }} onStart={async options => {
+            <BatchPreview
+              plan={batch}
+              busy={!!busy}
+              onCancel={() => { setBatch(null); report(""); }}
+              onResolveViaBrowser={async options => {
+                if (locked.current) return;
+                locked.current = true;
+                working("submit");
+                report("");
+                try {
+                  await resolveBatchViaBrowser(options);
+                  close();
+                } catch (e) {
+                  report(String(e));
+                } finally {
+                  locked.current = false;
+                  working(null);
+                }
+              }}
+              onStart={async options => {
               if (locked.current) return;
               locked.current = true;
               working("submit");

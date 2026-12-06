@@ -17,6 +17,86 @@ use tauri_plugin_opener::OpenerExt;
 
 const CONCURRENT_PARTS: i64 = 3;
 const MAX_BATCH: usize = 500;
+const AWAITING_TTL: Duration = Duration::from_secs(30 * 60);
+const WAITING_BROWSER_MSG: &str =
+    "Waiting for browser download — click Download in the opened tab";
+
+#[derive(Clone)]
+struct AwaitingPart {
+    package_id: i64,
+    name: String,
+    recorded_at: Instant,
+}
+
+static AWAITING_PARTS: LazyLock<Mutex<HashMap<i64, AwaitingPart>>> =
+    LazyLock::new(Default::default);
+static COPY_SUFFIX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\s*\(\d+\)(\.[^./\\]+)$").unwrap());
+
+fn strip_duplicate_copy_suffix(name: &str) -> String {
+    let trimmed = name.trim();
+    COPY_SUFFIX.replace(trimmed, "$1").into_owned()
+}
+
+pub(crate) fn match_part_name(expected_name: &str, incoming_name: &str) -> bool {
+    let a = strip_duplicate_copy_suffix(expected_name);
+    let b = strip_duplicate_copy_suffix(incoming_name);
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    if a.eq_ignore_ascii_case(&b) {
+        return true;
+    }
+    match (multipart(&a), multipart(&b)) {
+        (Some((base_a, idx_a)), Some((base_b, idx_b))) => {
+            idx_a == idx_b && base_a.eq_ignore_ascii_case(&base_b)
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn record_awaiting_part(part_id: i64, package_id: i64, name: String) {
+    let Ok(mut map) = AWAITING_PARTS.lock() else {
+        return;
+    };
+    let now = Instant::now();
+    map.retain(|_, entry| now.duration_since(entry.recorded_at) < AWAITING_TTL);
+    map.insert(
+        part_id,
+        AwaitingPart {
+            package_id,
+            name,
+            recorded_at: now,
+        },
+    );
+}
+
+fn clear_awaiting_part(part_id: i64) {
+    if let Ok(mut map) = AWAITING_PARTS.lock() {
+        map.remove(&part_id);
+    }
+}
+
+fn awaiting_part_ids_matching(incoming_name: &str) -> Vec<(i64, i64)> {
+    let Ok(mut map) = AWAITING_PARTS.lock() else {
+        return Vec::new();
+    };
+    let now = Instant::now();
+    map.retain(|_, entry| now.duration_since(entry.recorded_at) < AWAITING_TTL);
+    map.iter()
+        .filter(|(_, entry)| match_part_name(&entry.name, incoming_name))
+        .map(|(&part_id, entry)| (part_id, entry.package_id))
+        .collect()
+}
+
+fn has_any_awaiting_parts() -> bool {
+    let Ok(mut map) = AWAITING_PARTS.lock() else {
+        return false;
+    };
+    let now = Instant::now();
+    map.retain(|_, entry| now.duration_since(entry.recorded_at) < AWAITING_TTL);
+    !map.is_empty()
+}
 
 #[derive(Default)]
 pub struct PackageRates(Mutex<HashMap<i64, RateSample>>);
@@ -187,14 +267,76 @@ fn plan(text: &str) -> Result<Plan> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Preview {
     packages: Vec<(String, usize)>,
     singles: usize,
+    landing_urls: Vec<String>,
+    landing_hosts: Vec<String>,
+}
+
+async fn detect_landing_urls(engine: &Engine, urls: Vec<String>) -> (Vec<String>, Vec<String>) {
+    let mut landing_urls = Vec::new();
+    let mut unknown = Vec::new();
+    for url in urls {
+        if resolvers::is_landing_link(&url) {
+            landing_urls.push(url);
+        } else {
+            unknown.push(url);
+        }
+    }
+    if !unknown.is_empty() {
+        let engine = engine.clone();
+        let mut checks = stream::iter(unknown.into_iter().take(12))
+            .map(move |url| {
+                let engine = engine.clone();
+                async move {
+                    let is_html = tokio::time::timeout(
+                        Duration::from_millis(1500),
+                        engine.head_is_html(&url),
+                    )
+                    .await
+                    .unwrap_or(false);
+                    (url, is_html)
+                }
+            })
+            .buffer_unordered(4);
+        let _ = tokio::time::timeout(Duration::from_millis(2500), async {
+            while let Some((url, is_html)) = checks.next().await {
+                if is_html {
+                    landing_urls.push(url);
+                }
+            }
+        })
+        .await;
+    }
+    let mut hosts = Vec::new();
+    for raw in &landing_urls {
+        if let Ok(parsed) = reqwest::Url::parse(raw) {
+            if let Some(host) = parsed.host_str() {
+                let clean = host.trim_start_matches("www.").to_ascii_lowercase();
+                if !hosts.contains(&clean) {
+                    hosts.push(clean);
+                }
+            }
+        }
+    }
+    (landing_urls, hosts)
 }
 
 #[tauri::command]
-pub async fn preview_batch_urls(text: String) -> Result<Preview, String> {
+pub async fn preview_batch_urls(
+    e: State<'_, Engine>,
+    text: String,
+) -> Result<Preview, String> {
     let plan = plan(&text).map_err(report)?;
+    let all_urls: Vec<String> = plan
+        .groups
+        .iter()
+        .flat_map(|g| g.parts.values().map(|p| p.url.clone()))
+        .chain(plan.singles.iter().cloned())
+        .collect();
+    let (landing_urls, landing_hosts) = detect_landing_urls(&e, all_urls).await;
     Ok(Preview {
         packages: plan
             .groups
@@ -202,7 +344,140 @@ pub async fn preview_batch_urls(text: String) -> Result<Preview, String> {
             .map(|g| (g.name, g.parts.len()))
             .collect(),
         singles: plan.singles.len(),
+        landing_urls,
+        landing_hosts,
     })
+}
+
+#[tauri::command]
+pub async fn resolve_batch_via_browser(
+    app: tauri::AppHandle,
+    e: State<'_, Engine>,
+    text: String,
+    create_subfolder: bool,
+    auto_extract: bool,
+) -> Result<Option<String>, String> {
+    let plan = plan(&text).map_err(report)?;
+    let all_urls: Vec<String> = plan
+        .groups
+        .iter()
+        .flat_map(|g| g.parts.values().map(|p| p.url.clone()))
+        .chain(plan.singles.iter().cloned())
+        .collect();
+    let (landing_list, _) = detect_landing_urls(&e, all_urls).await;
+    let landing_set: HashSet<String> = landing_list.iter().cloned().collect();
+    let root = app
+        .path()
+        .download_dir()
+        .map_err(report)?
+        .join("SignalField");
+    let mut tx = e.db.begin().await.map_err(report)?;
+    let mut to_open: Vec<String> = Vec::new();
+    let mut awaiting_records: Vec<(i64, i64, String)> = Vec::new();
+    for group in plan.groups {
+        let folder_name: String = group
+            .name
+            .chars()
+            .map(|c| {
+                if "<>:\"/\\|?*".contains(c) || c.is_control() {
+                    '-'
+                } else {
+                    c
+                }
+            })
+            .take(100)
+            .collect();
+        let folder_name = folder_name.trim_matches(['.', ' ']);
+        let mut folder = if create_subfolder {
+            root.join(if crate::engine::valid_name(folder_name) {
+                folder_name.to_owned()
+            } else {
+                format!("Package {folder_name}")
+            })
+        } else {
+            root.clone()
+        };
+        let package_id: i64 = sqlx::query_scalar(
+            "INSERT INTO download_packages(display_name,save_dir,mode,auto_extract) VALUES(?,?,'running',?) RETURNING id",
+        )
+        .bind(group.name)
+        .bind(folder.to_string_lossy().as_ref())
+        .bind(auto_extract)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(report)?;
+        if create_subfolder && group.unnamed {
+            folder = root.join(format!("Pasted links {package_id}"));
+            sqlx::query("UPDATE download_packages SET save_dir=? WHERE id=?")
+                .bind(folder.to_string_lossy().as_ref())
+                .bind(package_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(report)?;
+        }
+        for (index, part) in group.parts {
+            let is_landing = landing_set.contains(&part.url);
+            let initial_error = is_landing.then_some(WAITING_BROWSER_MSG);
+            let part_id: i64 = sqlx::query_scalar(
+                "INSERT INTO package_parts(package_id,part_index,name,url,size,error) VALUES(?,?,?,?,NULL,?) RETURNING id",
+            )
+            .bind(package_id)
+            .bind(index)
+            .bind(&part.name)
+            .bind(&part.url)
+            .bind(initial_error)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(report)?;
+            if is_landing {
+                awaiting_records.push((part_id, package_id, part.name));
+                to_open.push(part.url);
+            }
+        }
+    }
+    tx.commit().await.map_err(report)?;
+    for (part_id, package_id, name) in awaiting_records {
+        record_awaiting_part(part_id, package_id, name);
+    }
+    for url in plan.singles {
+        if landing_set.contains(&url) {
+            to_open.push(url);
+        } else {
+            let _ = crate::commands::start_download(
+                app.clone(),
+                app.state(),
+                url,
+                None,
+                Some(false),
+                8,
+                None,
+            )
+            .await;
+        }
+    }
+    e.package_ready.notify_one();
+    if !app.webview_windows().is_empty() {
+        use tauri::Emitter;
+        let _ = app.emit("dashboard-changed", ());
+    }
+    let opened_count = to_open.len();
+    if !to_open.is_empty() {
+        let opener_app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            for (idx, raw) in to_open.into_iter().enumerate() {
+                if idx > 0 {
+                    tokio::time::sleep(Duration::from_millis(350)).await;
+                }
+                if let Ok(url) = crate::engine::http::parse_url(&raw) {
+                    let _ = opener_app.opener().open_url(url.as_str(), None::<&str>);
+                }
+            }
+        });
+    }
+    Ok(Some(format!(
+        "Opened {opened_count} browser tab{} — click Download on each page and SignalField will attach parts to your bundle automatically.",
+        if opened_count == 1 { "" } else { "s" }
+    )))
 }
 
 fn report(error: impl std::fmt::Display) -> String {
@@ -782,19 +1057,80 @@ pub async fn cancel_package(e: State<'_, Engine>, package_id: i64) -> Result<(),
 
 #[tauri::command]
 pub async fn open_part_page(app: tauri::AppHandle, e: State<'_, Engine>, package_id: i64, part_id: i64) -> Result<(), String> {
-    let raw: String = sqlx::query_scalar("SELECT url FROM package_parts WHERE package_id=? AND id=?")
+    let (raw, name): (String, String) = sqlx::query_as("SELECT url, name FROM package_parts WHERE package_id=? AND id=?")
         .bind(package_id).bind(part_id).fetch_one(&e.db).await.map_err(report)?;
+    record_awaiting_part(part_id, package_id, name);
+    // Also register sibling failed parts of this bundle so resolving them in any order auto-rebinds.
+    if let Ok(siblings) = sqlx::query_as::<_, (i64, String)>(
+        "SELECT p.id, p.name FROM package_parts p LEFT JOIN downloads d ON d.id=p.download_id
+         WHERE p.package_id=? AND (p.error IS NOT NULL OR d.status='failed')",
+    )
+    .bind(package_id)
+    .fetch_all(&e.db)
+    .await
+    {
+        for (sib_id, sib_name) in siblings {
+            record_awaiting_part(sib_id, package_id, sib_name);
+        }
+    }
     let url = crate::engine::http::parse_url(&raw).map_err(report)?;
     app.opener().open_url(url.as_str(), None::<&str>).map_err(report)
 }
 
+#[tauri::command]
+pub async fn open_failed_parts_in_browser(
+    app: tauri::AppHandle,
+    e: State<'_, Engine>,
+    package_id: i64,
+) -> Result<usize, String> {
+    let parts: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT p.id, p.name, p.url FROM package_parts p LEFT JOIN downloads d ON d.id=p.download_id
+         WHERE p.package_id=? AND (p.error IS NOT NULL OR d.status='failed') ORDER BY p.part_index",
+    )
+    .bind(package_id)
+    .fetch_all(&e.db)
+    .await
+    .map_err(report)?;
+    let mut urls = Vec::with_capacity(parts.len());
+    for (part_id, name, raw) in parts {
+        record_awaiting_part(part_id, package_id, name);
+        if let Ok(url) = crate::engine::http::parse_url(&raw) {
+            urls.push(url.to_string());
+        }
+    }
+    let count = urls.len();
+    if !urls.is_empty() {
+        let opener_app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            for (idx, url) in urls.into_iter().enumerate() {
+                if idx > 0 {
+                    tokio::time::sleep(Duration::from_millis(350)).await;
+                }
+                let _ = opener_app.opener().open_url(&url, None::<&str>);
+            }
+        });
+    }
+    Ok(count)
+}
+
 pub(crate) async fn failed_part(e: &Engine, name: &str) -> Result<Option<(i64, String)>> {
-    let rows: Vec<(i64,String)> = sqlx::query_as(
-        "SELECT p.id,g.display_name FROM package_parts p JOIN download_packages g ON p.package_id=g.id
-         LEFT JOIN downloads d ON d.id=p.download_id WHERE p.name=? COLLATE NOCASE AND g.mode='running'
-         AND (p.error IS NOT NULL OR d.status='failed') LIMIT 2")
-        .bind(name).fetch_all(&e.db).await?;
-    Ok(if rows.len()==1 { rows.into_iter().next() } else { None })
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT p.id, g.display_name, p.name FROM package_parts p JOIN download_packages g ON p.package_id=g.id
+         LEFT JOIN downloads d ON d.id=p.download_id WHERE g.mode<>'canceling'
+         AND (p.error IS NOT NULL OR d.status='failed')",
+    )
+    .fetch_all(&e.db)
+    .await?;
+    let mut matches = rows
+        .into_iter()
+        .filter(|(_, _, part_name)| match_part_name(part_name, name))
+        .map(|(id, display_name, _)| (id, display_name));
+    let first = matches.next();
+    if matches.next().is_some() {
+        Ok(None)
+    } else {
+        Ok(first)
+    }
 }
 
 pub(crate) async fn repair_part(e: &Engine, part: i64, direct: &str, probe: &crate::engine::http::Probe,
@@ -803,18 +1139,111 @@ pub(crate) async fn repair_part(e: &Engine, part: i64, direct: &str, probe: &cra
     ensure!(failed_part(e, &probe.name).await?.is_some_and(|(id,_)| id == part),
         "This part is no longer waiting for this file");
     ensure!(!resolvers::is_html(probe.mime.as_deref()), resolvers::LANDING_PAGE);
-    let (existing, folder, name): (Option<i64>,String,String) = sqlx::query_as(
-        "SELECT p.download_id,g.save_dir,p.name FROM package_parts p JOIN download_packages g ON g.id=p.package_id WHERE p.id=?")
+    let (existing, folder, name, package_id): (Option<i64>,String,String,i64) = sqlx::query_as(
+        "SELECT p.download_id,g.save_dir,p.name,p.package_id FROM package_parts p JOIN download_packages g ON g.id=p.package_id WHERE p.id=?")
         .bind(part).fetch_one(&e.db).await?;
+    let resolved_name = if name.trim().is_empty() { probe.name.clone() } else { name };
     let id = if let Some(id) = existing {
         e.refresh_prepared(id,direct,session,probe.clone()).await?;
         id
     } else {
-        e.create_linked(direct, Path::new(&folder), &name, 8, None, session, probe,
+        e.create_linked(direct, Path::new(&folder), &resolved_name, 8, None, session, probe,
             None,Some("Archives"),None,Some(part)).await?
     };
-    sqlx::query("UPDATE package_parts SET url=?,error=NULL WHERE id=?").bind(direct).bind(part).execute(&e.db).await?;
+    sqlx::query("UPDATE package_parts SET url=?,name=?,size=COALESCE(?,size),error=NULL WHERE id=?")
+        .bind(direct)
+        .bind(&resolved_name)
+        .bind(probe.length)
+        .bind(part)
+        .execute(&e.db)
+        .await?;
+    sqlx::query("UPDATE download_packages SET mode='running' WHERE id=? AND mode='paused'")
+        .bind(package_id)
+        .execute(&e.db)
+        .await?;
+    clear_awaiting_part(part);
     Ok(id)
+}
+
+async fn find_awaiting_part_in_db(e: &Engine, incoming_name: &str) -> Result<Option<i64>> {
+    let awaiting = awaiting_part_ids_matching(incoming_name);
+    if !awaiting.is_empty() {
+        let mut live = Vec::new();
+        for (part_id, _) in awaiting {
+            let still_waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                    SELECT 1 FROM package_parts p
+                    JOIN download_packages g ON g.id = p.package_id
+                    LEFT JOIN downloads d ON d.id = p.download_id
+                    WHERE p.id = ? AND g.mode <> 'canceling'
+                      AND (p.error IS NOT NULL OR d.status = 'failed')
+                )",
+            )
+            .bind(part_id)
+            .fetch_one(&e.db)
+            .await?;
+            if still_waiting {
+                live.push(part_id);
+            } else {
+                clear_awaiting_part(part_id);
+            }
+        }
+        if live.len() == 1 {
+            return Ok(Some(live[0]));
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) async fn try_auto_rebind_offer(
+    app: &tauri::AppHandle,
+    e: &Engine,
+    offer: &swiftfetch_bridge::Offer,
+    session: crate::engine::http::Session,
+) -> Result<Option<i64>> {
+    if !has_any_awaiting_parts() {
+        return Ok(None);
+    }
+    let initial_name = if !offer.filename.trim().is_empty() {
+        offer.filename.clone()
+    } else {
+        candidate(&offer.url).unwrap_or_default()
+    };
+    let mut matched_part = if !initial_name.is_empty() {
+        find_awaiting_part_in_db(e, &initial_name).await?
+    } else {
+        None
+    };
+
+    let mut probed = None;
+    if matched_part.is_none() {
+        let probe = e.probe_browser(&offer.url, &session).await?;
+        matched_part = find_awaiting_part_in_db(e, &probe.name).await?;
+        probed = Some(probe);
+    }
+    let Some(part_id) = matched_part else {
+        return Ok(None);
+    };
+
+    let mut probe = match probed {
+        Some(p) => p,
+        None => e.probe_browser(&offer.url, &session).await?,
+    };
+    if !offer.filename.trim().is_empty() && crate::engine::valid_name(&offer.filename) {
+        probe.name = offer.filename.clone();
+    }
+    ensure!(
+        !resolvers::is_html(probe.mime.as_deref()),
+        resolvers::LANDING_PAGE
+    );
+    let download_id = repair_part(e, part_id, &offer.url, &probe, session).await?;
+    e.start(download_id).await?;
+    e.package_ready.notify_one();
+    if !app.webview_windows().is_empty() {
+        use tauri::Emitter;
+        let _ = app.emit("dashboard-changed", ());
+    }
+    Ok(Some(download_id))
 }
 
 #[tauri::command]
@@ -869,5 +1298,28 @@ mod tests {
             assert_eq!(multipart(name), Some(("Game Name".to_owned(), 2)), "{name}");
         }
         assert_eq!(multipart("Game_Name.rar"), None);
+    }
+
+    #[test]
+    fn matches_awaiting_bundle_part_names_across_padding_and_copy_suffixes() {
+        assert!(match_part_name(
+            "Game_Name_--_example.site_--_.part01.rar",
+            "Game_Name.part1.rar"
+        ));
+        assert!(match_part_name(
+            "Game_Name.part02.rar",
+            "Game_Name.part02 (1).rar"
+        ));
+        assert!(!match_part_name(
+            "Game_Name.part01.rar",
+            "Game_Name.part02.rar"
+        ));
+        record_awaiting_part(9901, 42, "Game_Name.part01.rar".into());
+        assert_eq!(
+            awaiting_part_ids_matching("Game_Name.part1 (1).rar"),
+            vec![(9901, 42)]
+        );
+        clear_awaiting_part(9901);
+        assert!(awaiting_part_ids_matching("Game_Name.part1.rar").is_empty());
     }
 }

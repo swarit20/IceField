@@ -180,9 +180,9 @@ test("capture cancels and erases browser download immediately before desktop han
     created,
     ...env.api.downloads.onChanged.emit({id:env.d.id, filename:{current:env.d.filename}}),
   ]);
-  assert.deepEqual(env.api.downloads.onDeterminingFilename.emit(env.d, () => {
+  env.api.downloads.onDeterminingFilename.emit(env.d, () => {
     assert.fail("A filename suggestion would refer to the erased browser download");
-  }), []);
+  });
   const packet = await env.offer;
   assert.equal(packet.action, "capture");
   assert.equal(packet.passive, false);
@@ -515,10 +515,23 @@ test("bypass.js prevents default on direct file links when ready and lets normal
     return { prevented, stopped };
   };
 
-  // Direct .zip link intercepts synchronously and calls preventDefault
+  // Direct .zip, .exe, .msi, and .pdf links intercept synchronously and call preventDefault
   const zipRes = dispatchClick(new MockAnchor("https://cdn.example.net/files/archive.zip"));
   assert.equal(zipRes.prevented, true);
   assert.equal(sent.at(-1).type, "direct-capture");
+  for (const href of [
+    "https://cdn.example.net/files/installer.exe",
+    "https://cdn.example.net/files/package.msi",
+    "https://cdn.example.net/files/manual.pdf",
+  ]) {
+    const res = dispatchClick(new MockAnchor(href));
+    assert.equal(res.prevented, true);
+    assert.equal(sent.at(-1).url, href);
+  }
+
+  // blob: and data: URLs pass through untouched
+  assert.equal(dispatchClick(new MockAnchor("blob:https://example.org/1234", "file.zip")).prevented, false);
+  assert.equal(dispatchClick(new MockAnchor("data:application/octet-stream;base64,AA==", "file.bin")).prevented, false);
 
   // <a download> intercepts synchronously even without zip extension in URL path
   const dlAttrRes = dispatchClick(new MockAnchor("https://cdn.example.net/blob-token", "bundle.bin"));
@@ -540,4 +553,78 @@ test("bypass.js prevents default on direct file links when ready and lets normal
   const altClickRes = dispatchClick(altAnchor, { altKey: true });
   assert.equal(altClickRes.prevented, false);
   assert.equal(sent.at(-1).type, "alt-bypass");
+});
+test("synchronous first-tick cancel, onDeterminingFilename race guard, 2s dedup, and offline fallback", async () => {
+  const env = setup({ status: null });
+  await env.ready();
+  // First-tick synchronous cancel before any await resolves
+  const pending = env.api.downloads.onCreated.emit(env.d)[0];
+  assert.equal(env.calls[0], "cancel");
+  await pending;
+  const firstOffer = await env.offer;
+  assert.equal(firstOffer.offer.url, env.d.url);
+  assert.deepEqual(env.calls, ["cancel", "erase", "offer"]);
+
+  // Duplicate onCreated within 2s cancels browser download without sending a second offer
+  const dupItem = { ...env.d, id: 18, startTime: "2026-01-02" };
+  env.d.id = 18;
+  env.d.startTime = "2026-01-02";
+  env.d.state = "in_progress";
+  await env.api.downloads.onCreated.emit(dupItem)[0];
+  assert.equal(env.calls.filter((c) => c === "offer").length, 1);
+  assert.equal(env.calls.filter((c) => c === "cancel").length, 2);
+
+  // onDeterminingFilename immediately cancels an uncaptured matching download without calling suggest
+  const env2 = setup({ status: "claimed", change: { id: 25, url: "https://files.example/setup.exe", filename: "setup.exe" } });
+  await env2.ready();
+  let suggested = false;
+  env2.api.downloads.onDeterminingFilename.emit(env2.d, () => { suggested = true; });
+  assert.equal(suggested, false);
+  assert.equal(env2.calls[0], "cancel");
+
+  // Offline desktop triggers bypassUrls fallback without infinite loop
+  const offlineEnv = setup({ connected: false });
+  await offlineEnv.ready();
+  const offlineHandled = await new Promise((resolve) =>
+    offlineEnv.api.runtime.onMessage.emit(
+      { type: "direct-capture", url: "https://files.example/app.exe", filename: "app.exe" },
+      { id: "swiftfetch", tab: { id: 9 }, url: "https://files.example/download" },
+      resolve,
+    ),
+  );
+  assert.equal(offlineHandled, true);
+  assert.equal(offlineEnv.downloads.length, 1);
+  assert.equal(offlineEnv.downloads[0].url, "https://files.example/app.exe");
+});
+test("offerFor forwards cookies from both download URL and same-site referrer", async () => {
+  const env = setup({
+    status: "claimed",
+    change: {
+      url: "https://dl.fuckingfast.co/dl/token123",
+      filename: "Game.part1.rar",
+      referrer: "https://fuckingfast.co/abc123",
+    },
+  });
+  const queried = [];
+  env.api.cookies = {
+    getAll: async (q) => {
+      queried.push(q.url);
+      if (q.url.startsWith("https://dl.fuckingfast.co/")) {
+        return [{ name: "dl_tok", value: "abc", domain: "dl.fuckingfast.co", path: "/" }];
+      }
+      if (q.url.startsWith("https://fuckingfast.co/")) {
+        return [{ name: "cf_clearance", value: "xyz", domain: ".fuckingfast.co", path: "/" }];
+      }
+      return [];
+    },
+  };
+  await env.ready();
+  await env.capture();
+  const packet = await env.offer;
+  assert(queried.some((u) => u.startsWith("https://dl.fuckingfast.co/")));
+  assert(queried.some((u) => u.startsWith("https://fuckingfast.co/")));
+  assert(packet.offer.cookie.includes("dl_tok=abc"));
+  assert(packet.offer.cookie.includes("cf_clearance=xyz"));
+  assert.equal(packet.offer.referrer, "https://fuckingfast.co/");
+  assert.equal(packet.offer.agent, "browser");
 });

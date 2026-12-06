@@ -14,6 +14,8 @@ function blockedHost(raw, rules) {
   });
 }
 let desktopReady = false;
+let settingsLoaded = false;
+let cachedSettings = { ...defaults };
 function setDesktopReady(next) {
   const ready = Boolean(next);
   if (desktopReady === ready) return;
@@ -21,6 +23,13 @@ function setDesktopReady(next) {
   void api.storage.local.set({ sfDesktopReady: ready }).catch(() => {});
 }
 void api.storage.local.set({ sfDesktopReady: false }).catch(() => {});
+void api.storage.local
+  .get(defaults)
+  .then((loaded) => {
+    cachedSettings = { ...defaults, ...loaded };
+    settingsLoaded = true;
+  })
+  .catch(() => {});
 // Keep one authenticated presence channel independent of download handoffs.
 let presencePort;
 const reconnectAlarm = "swiftfetch-presence";
@@ -75,11 +84,21 @@ api.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === reconnectAlarm) void syncPresence();
 });
 api.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes.enabled || changes.captureEnabled)) void syncPresence();
+  if (area !== "local") return;
+  for (const key of Object.keys(defaults)) {
+    if (key in changes) {
+      cachedSettings[key] = changes[key]?.newValue ?? defaults[key];
+    }
+  }
+  if (changes.enabled || changes.captureEnabled) void syncPresence();
 });
 void syncPresence();
 const candidates = new Map();
 const bypasses = new Map();
+const bypassUrls = new Map();
+const recentCaptures = new Map();
+const BYPASS_TTL_MS = 15000;
+const DEDUP_TTL_MS = 2000;
 const keyFor = (id) => "handoff." + id;
 const handled = new Map();
 function httpUrl(value) {
@@ -153,6 +172,20 @@ function validCookiePair(c) {
     /^[\t\x20-\x7e]*$/.test(c.value)
   );
 }
+function sameSiteHost(a, b) {
+  const ha = httpUrl(a)?.hostname.toLowerCase().replace(/\.$/, "");
+  const hb = httpUrl(b)?.hostname.toLowerCase().replace(/\.$/, "");
+  if (!ha || !hb) return false;
+  if (ha === hb || ha.endsWith("." + hb) || hb.endsWith("." + ha)) return true;
+  const pa = ha.split(".");
+  const pb = hb.split(".");
+  if (pa.length >= 2 && pb.length >= 2) {
+    const baseA = pa.slice(-2).join(".");
+    const baseB = pb.slice(-2).join(".");
+    return baseA === baseB && !/^(co|com|org|net|gov|edu)\.[a-z]{2}$/.test(baseA);
+  }
+  return false;
+}
 async function cookiesFor(item, targetUrl) {
   if (!api.cookies?.getAll) return "";
   const seenUrls = [];
@@ -161,6 +194,9 @@ async function cookiesFor(item, targetUrl) {
     if (u && !seenUrls.includes(u.href)) seenUrls.push(u.href);
   };
   addUrl(targetUrl);
+  if (item?.referrer && sameSiteHost(targetUrl, item.referrer)) {
+    addUrl(item.referrer);
+  }
   const primary = httpUrl(targetUrl);
   if (!seenUrls.length) return "";
   const storeId =
@@ -311,6 +347,69 @@ menus.onClicked.addListener((info,tab)=>{
   const item={url:info.linkUrl,referrer:info.pageUrl,cookieStoreId:tab?.cookieStoreId};
   void Promise.all([offerFor(item),api.storage.local.get(defaults)]).then(([offer,settings])=>sendOffer({...offer,silent:settings.silentMode===true},item.url,item.cookieStoreId)).catch(e=>console.error("[SignalField] Link capture:",e));
 });
+function normalizeUrlKey(raw) {
+  const u = httpUrl(raw);
+  if (!u) return "";
+  u.hash = "";
+  return u.href;
+}
+function rememberBypassSync(url, source = "") {
+  const key = normalizeUrlKey(url);
+  if (!key) return;
+  const now = Date.now();
+  for (const [k, v] of bypassUrls) {
+    if (v.until < now) bypassUrls.delete(k);
+  }
+  bypassUrls.set(key, {
+    until: now + BYPASS_TTL_MS,
+    source: httpUrl(source)?.origin ?? "",
+  });
+}
+function consumeBypassSync(item) {
+  const now = Date.now();
+  for (const [k, v] of bypassUrls) {
+    if (v.until < now) bypassUrls.delete(k);
+  }
+  for (const addr of new Set([item?.url, item?.finalUrl].filter(Boolean))) {
+    const key = normalizeUrlKey(addr);
+    const entry = key ? bypassUrls.get(key) : undefined;
+    if (
+      entry &&
+      entry.until >= now &&
+      (!item?.referrer ||
+        !entry.source ||
+        httpUrl(item.referrer)?.origin === entry.source)
+    ) {
+      bypassUrls.delete(key);
+      return true;
+    }
+  }
+  return false;
+}
+function isDuplicateCapture(urls) {
+  const now = Date.now();
+  for (const [k, ts] of recentCaptures) {
+    if (now - ts > DEDUP_TTL_MS) recentCaptures.delete(k);
+  }
+  for (const raw of urls) {
+    const key = normalizeUrlKey(raw);
+    if (key && recentCaptures.has(key) && now - recentCaptures.get(key) <= DEDUP_TTL_MS) {
+      return true;
+    }
+  }
+  return false;
+}
+function markCaptured(urls) {
+  const now = Date.now();
+  for (const raw of urls) {
+    const key = normalizeUrlKey(raw);
+    if (!key) continue;
+    recentCaptures.set(key, now);
+    if (recentCaptures.size > 256) {
+      recentCaptures.delete(recentCaptures.keys().next().value);
+    }
+  }
+}
 async function digest(url) {
   const u = httpUrl(url);
   if (!u) return "";
@@ -324,16 +423,18 @@ async function digest(url) {
   ).join("");
 }
 async function rememberBypass(url, source) {
+  rememberBypassSync(url, source);
   const hash = await digest(url);
   if (!hash) return;
   const record = {
-    until: Date.now() + 12000,
+    until: Date.now() + BYPASS_TTL_MS,
     source: httpUrl(source)?.origin ?? "",
   };
   for (const [k, v] of bypasses) if (v.until < Date.now()) bypasses.delete(k);
   bypasses.set(hash, record);
 }
 async function shouldBypass(item) {
+  if (consumeBypassSync(item)) return true;
   for (const addr of new Set([item.url, item.finalUrl].filter(Boolean))) {
     const k = await digest(addr),
       b = bypasses.get(k);
@@ -390,12 +491,21 @@ function remember(item) {
   handled.set(item.id, item.startTime);
   if (handled.size > 1024) handled.delete(handled.keys().next().value);
 }
-async function sendOffer(offer, originalUrl, cookieStoreId, held) {
+async function fallbackBrowserDownload(url, cookieStoreId, source = "") {
+  const safeUrl = httpUrl(url)?.href;
+  if (!safeUrl) return;
+  await rememberBypass(safeUrl, source);
+  const options = { url: safeUrl, conflictAction: "uniquify" };
+  if (cookieStoreId && globalThis.browser) options.cookieStoreId = cookieStoreId;
+  await api.downloads.download(options);
+}
+async function sendOffer(offer, originalUrl, cookieStoreId, held, { fallbackIfOffline = false } = {}) {
   const result = (lastResult) => api.storage.local.set({ lastResult });
+  let ready = false;
   try {
     const port = api.runtime.connectNative(HOST);
     await new Promise((resolve, reject) => {
-      let ready = false, finished = false, launching = false, downloadId;
+      let finished = false, launching = false, downloadId;
       const finish = (error) => {
         if (finished) return;
         finished = true;
@@ -470,26 +580,57 @@ async function sendOffer(offer, originalUrl, cookieStoreId, held) {
       port.postMessage({ version: 1, action: "capture", passive:!!held, offer });
     });
   } catch (error) {
-    if (held) {
-      const key=keyFor(held.id);
-      const record=(await api.storage.local.get({[key]:null}))[key];
-      if(record) await settleOriginal(held.id,record);
-    }
     console.error("[SignalField] Download handoff failed:", error.message ?? error);
     await result(
       "Download handoff failed. " +
       (error.message ?? error) +
       " Check your downloads before retrying the original link.");
+    if (held) {
+      const key=keyFor(held.id);
+      const record=(await api.storage.local.get({[key]:null}))[key];
+      if(record) await settleOriginal(held.id,record);
+    } else if (fallbackIfOffline && !ready && originalUrl) {
+      setDesktopReady(false);
+      rememberBypassSync(originalUrl, "");
+      await fallbackBrowserDownload(originalUrl, cookieStoreId).catch(() => {});
+    }
   }
 }
 async function cancelAndEraseBrowserDownload(id) {
   await api.downloads.cancel(id);
   await api.downloads.erase({ id }).catch(() => {});
 }
+async function finishCapturedDownload(item, settings, cancelPromise) {
+  try {
+    await cancelPromise;
+  } catch (error) {
+    const current = await lookup(item.id);
+    if (current?.startTime === item.startTime && current.state === "in_progress") {
+      handled.delete(item.id);
+      throw error;
+    }
+    return;
+  }
+  await Promise.resolve(api.downloads.erase({ id: item.id })).catch(() => {});
+  const urls = [item.url, item.finalUrl].filter(Boolean);
+  if (isDuplicateCapture(urls)) return;
+  markCaptured(urls);
+  const offer = await offerFor(item);
+  const resolved = await courseFileOffer(offer, item);
+  void sendOffer(
+    { ...resolved, silent: settings.silentMode === true },
+    httpUrl(item.url)?.href ?? offer.url,
+    item.cookieStoreId,
+    undefined,
+    { fallbackIfOffline: true },
+  ).catch((error) => console.error("[SignalField] Handoff recovery:", error));
+}
 async function capture(initial) {
   if (handled.has(initial.id) && handled.get(initial.id) === initial.startTime)
     return;
   const settings = await api.storage.local.get(defaults);
+  cachedSettings = { ...defaults, ...settings };
+  settingsLoaded = true;
   if (!(settings.captureEnabled ?? settings.enabled)) return;
   const item = await lookup(initial.id);
   if (!item || item.startTime !== initial.startTime) return;
@@ -516,12 +657,17 @@ async function capture(initial) {
   }
   await api.storage.local.remove(keyFor(item.id));
   remember(item);
+  const urls = [item.url, item.finalUrl].filter(Boolean);
+  if (isDuplicateCapture(urls)) return;
+  markCaptured(urls);
   const offer = await offerFor(item);
   const resolved = await courseFileOffer(offer, item);
   void sendOffer(
     { ...resolved, silent: settings.silentMode === true },
     httpUrl(item.url)?.href ?? offer.url,
     item.cookieStoreId,
+    undefined,
+    { fallbackIfOffline: true },
   ).catch((error) => console.error("[SignalField] Handoff recovery:", error));
 }
 // Serialize the initial check and any metadata updates for this download.
@@ -541,14 +687,55 @@ function checkCandidate(candidate) {
   });
   return candidate.pending;
 }
+function tryImmediateSyncCapture(item) {
+  if (handled.has(item.id) && handled.get(item.id) === item.startTime) {
+    return Promise.resolve();
+  }
+  if (!settingsLoaded || !desktopReady) return null;
+  if (!(cachedSettings.captureEnabled ?? cachedSettings.enabled)) return null;
+  const decision = captureDecision(item, cachedSettings);
+  if (decision !== "capture") return null;
+  if (consumeBypassSync(item)) {
+    remember(item);
+    return Promise.resolve();
+  }
+  // Cancel immediately on the first tick before any async storage or native messaging awaits.
+  remember(item);
+  candidates.delete(item.id);
+  let cancelPromise;
+  try {
+    cancelPromise = Promise.resolve(api.downloads.cancel(item.id));
+  } catch (error) {
+    cancelPromise = Promise.reject(error);
+  }
+  const settingsSnapshot = { ...cachedSettings };
+  return finishCapturedDownload(item, settingsSnapshot, cancelPromise).catch(async (error) => {
+    console.error("[SignalField] Browser interception failed:", error);
+    await api.storage.local.set({
+      lastResult: "Browser interception failed. " + (error.message ?? error),
+    }).catch((reason) => console.error("[SignalField] Could not save handoff status:", reason));
+  });
+}
 function intercept(item) {
   const existing = candidates.get(item.id);
   if (existing && existing.startTime === item.startTime) return existing.pending;
+  const immediate = tryImmediateSyncCapture(item);
+  if (immediate) return immediate;
   const candidate = { id: item.id, startTime: item.startTime, filename: item.filename, pending: Promise.resolve() };
   candidates.set(item.id, candidate);
   return checkCandidate(candidate);
 }
 api.downloads.onCreated.addListener(intercept);
+api.downloads.onDeterminingFilename?.addListener((item) => {
+  if (handled.has(item.id) && handled.get(item.id) === item.startTime) return;
+  const immediate = tryImmediateSyncCapture(item);
+  if (immediate) return;
+  const candidate = candidates.get(item.id);
+  if (candidate && candidate.startTime === item.startTime) {
+    if (item.filename) candidate.filename = item.filename;
+    void checkCandidate(candidate);
+  }
+});
 api.downloads.onChanged.addListener((delta) => {
   const candidate = candidates.get(delta.id);
   if (!candidate) return;
@@ -586,17 +773,24 @@ api.runtime.onMessage.addListener((msg, sender, respond) => {
   if (sender.id === api.runtime.id && msg?.type === "direct-capture" && sender.tab && httpUrl(msg.url)) {
     (async () => {
       const settings = await api.storage.local.get(defaults);
+      cachedSettings = { ...defaults, ...settings };
+      settingsLoaded = true;
       const enabled = settings.captureEnabled ?? settings.enabled;
       const linkUrl = httpUrl(msg.url);
+      if (!linkUrl || sender.tab.incognito) {
+        return false;
+      }
       if (
         !enabled ||
         !desktopReady ||
-        sender.tab.incognito ||
-        !linkUrl ||
         blockedHost(linkUrl.href, settings.blacklistedDomains) ||
         blockedHost(sender.url, settings.blacklistedDomains)
       ) {
-        return false;
+        await fallbackBrowserDownload(linkUrl.href, sender.tab.cookieStoreId, sender.url);
+        return true;
+      }
+      if (isDuplicateCapture([linkUrl.href])) {
+        return true;
       }
       const minimum = Math.max(0, Number(settings.minFileSizeMb ?? settings.minMB) || 0) * 1e6;
       let totalBytes = -1;
@@ -612,23 +806,27 @@ api.runtime.onMessage.addListener((msg, sender, respond) => {
           if (Number.isFinite(len) && len >= 0) totalBytes = len;
         } catch { /* Proceed to capture or let desktop probe size. */ }
         if (totalBytes > 0 && totalBytes < minimum) {
-          await rememberBypass(linkUrl.href, sender.url);
-          const options = { url: linkUrl.href, conflictAction: "uniquify" };
-          if (sender.tab.cookieStoreId && globalThis.browser) options.cookieStoreId = sender.tab.cookieStoreId;
-          await api.downloads.download(options);
+          await fallbackBrowserDownload(linkUrl.href, sender.tab.cookieStoreId, sender.url);
           return true;
         }
       }
+      markCaptured([linkUrl.href]);
       const item = {
         url: linkUrl.href,
         filename: String(msg.filename || "").slice(0, 180),
         totalBytes,
-        referrer: sender.url || "",
+        referrer: msg.referrer || sender.url || "",
         cookieStoreId: sender.tab.cookieStoreId,
       };
       const offer = await offerFor(item);
       const resolved = await courseFileOffer(offer, item);
-      await sendOffer({ ...resolved, silent: settings.silentMode === true }, linkUrl.href, item.cookieStoreId);
+      await sendOffer(
+        { ...resolved, silent: settings.silentMode === true },
+        linkUrl.href,
+        item.cookieStoreId,
+        undefined,
+        { fallbackIfOffline: true },
+      );
       return true;
     })().then(respond, (error) => {
       console.error("[SignalField] Direct link capture:", error);
@@ -643,6 +841,7 @@ api.runtime.onMessage.addListener((msg, sender, respond) => {
     !httpUrl(msg.url)
   )
     return false;
+  rememberBypassSync(msg.url, sender.url);
   rememberBypass(msg.url, sender.url).then(
     () => respond(true),
     () => respond(false),

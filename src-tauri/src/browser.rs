@@ -162,6 +162,24 @@ pub fn listen(app: tauri::AppHandle) {
                         return;
                     }
                 };
+                if let Ok(session) = crate::intake::browser_session(&offer) {
+                    let engine = app.state::<crate::engine::Engine>();
+                    match crate::packages::try_auto_rebind_offer(&app, &engine, &offer, session).await {
+                        Ok(Some(_download_id)) => {
+                            if interactive {
+                                let _ = ipc::send(&mut pipe, &Reply::new(Status::Ready)).await;
+                                let _ = ipc::send(&mut pipe, &Reply::new(Status::Claimed)).await;
+                            } else {
+                                let _ = ipc::send(&mut pipe, &Reply::new(Status::Opened)).await;
+                            }
+                            return;
+                        }
+                        Ok(None) => {}
+                        Err(err) => {
+                            eprintln!("[SignalField] Auto-rebind bundle part fell back to intake: {err:#}");
+                        }
+                    }
+                }
                 if interactive && offer.silent {
                     if ipc::send(&mut pipe,&Reply::new(Status::Ready)).await.is_err(){return;}
                     let reply=match crate::intake::silent_capture(&app,&offer).await {

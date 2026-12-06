@@ -14,7 +14,6 @@ import {
   ChevronDown,
   CircleAlert,
   Clock3,
-  FlaskConical,
   FolderOpen,
   Gauge,
   Globe2,
@@ -52,7 +51,6 @@ import {
   percent,
   eta,
   kind,
-  previewBuild,
   labels,
 } from "./useDesk";
 import {
@@ -70,7 +68,7 @@ import { Hud } from "./Hud";
 import { NewDownload } from "./NewDownload";
 import { QueuePages, readQueueSort, type QueueSort } from "./QueuePages";
 import { PackageCard } from "./PackageCard";
-import { BatchPreview, pastedLinks, isBatchPaste, previewBatch, startBatch, type BatchPlan } from "./BatchPreview";
+import { BatchPreview, pastedLinks, isBatchPaste, previewBatch, resolveBatchViaBrowser, startBatch, type BatchPlan } from "./BatchPreview";
 import { BandwidthWave, type SignalFieldMode } from "./SignalField";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -83,7 +81,6 @@ import {
   SIMULATION_YOUTUBE_SAMPLE,
   type YouTubeProbe,
 } from "./youtube";
-import { LATEST_RELEASE_URL } from "./constants";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./theme.css";
 import "./desk.css";
@@ -410,127 +407,6 @@ function Card({
   );
 }
 
-function DemoTools({
-  d,
-  simulateUpdate,
-  onToggleSimulateUpdate,
-  onPreviewYouTube,
-}: {
-  d: Desk;
-  simulateUpdate: boolean;
-  onToggleSimulateUpdate: () => void;
-  onPreviewYouTube: () => void;
-}) {
-  const [open, show] = useState(false),
-    [chosen, set] = useState(1);
-  const j = d.data.items.find((v) => v.id === chosen) || d.data.items[0];
-
-  return (
-    <section className="devtools">
-      <div role="toolbar" className="devtools-bar">
-        <button
-          onClick={() => show(!open)}
-          aria-expanded={open}
-        >
-          <FlaskConical size={12} /> Simulation <ChevronDown size={11} />
-        </button>
-      </div>
-
-      {open && (
-        <div className="devtools-drawer">
-          {!d.demo ? (
-            <div className="pills">
-              <button onClick={() => d.preview(true)}>Enter simulation</button>
-              <button type="button" onClick={onPreviewYouTube}>
-                <Youtube size={11} /> Preview YouTube Modal
-              </button>
-              <button
-                type="button"
-                aria-pressed={simulateUpdate}
-                className={simulateUpdate ? "is-sim-update" : undefined}
-                onClick={onToggleSimulateUpdate}
-              >
-                Simulate GitHub Update
-              </button>
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent("signalfield:check-updates"))}
-              >
-                Check for Updates
-              </button>
-            </div>
-          ) : (
-            <>
-              <select
-                aria-label="Simulation target"
-                value={j?.id || ""}
-                onChange={(e) => set(+e.target.value)}
-              >
-                {d.data.items.map((k) => (
-                  <option key={k.id} value={k.id}>
-                    {k.display_name}
-                  </option>
-                ))}
-              </select>
-              <div className="pills">
-                {(
-                  [
-                    "active",
-                    "paused",
-                    "completed",
-                    "failed",
-                  ] as State[]
-                ).map((s) => (
-                  <button key={s} onClick={() => j && d.stage(j, s)}>
-                    {labels[s]}
-                  </button>
-                ))}
-                <button
-                  onClick={() =>
-                    d.run(() =>
-                      d.add(
-                        "https://example.org/sample-" +
-                          (d.data.items.length + 1) +
-                          ".zip",
-                        false,
-                        8,
-                      ),
-                    )
-                  }
-                >
-                  Add simulated transfer
-                </button>
-                <button type="button" onClick={onPreviewYouTube}>
-                  <Youtube size={11} /> Preview YouTube Modal
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={simulateUpdate}
-                  className={simulateUpdate ? "is-sim-update" : undefined}
-                  onClick={onToggleSimulateUpdate}
-                >
-                  Simulate GitHub Update
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent("signalfield:check-updates"))}
-                >
-                  Check for Updates
-                </button>
-                {desktop && (
-                  <button onClick={() => d.preview(false)}>
-                    Local workspace
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
 const SIGNALFIELD_MODE_KEY = "swiftfetch_signalfield_mode";
 
 function parseSignalFieldMode(value: string | null): SignalFieldMode {
@@ -552,7 +428,6 @@ function App() {
   const [testRateBps, setTestRateBps] = useState<number | null>(null);
   const d = useDesk(testRateBps !== null);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [simulateUpdate, setSimulateUpdate] = useState(false);
   const [batch, setBatch] = useState<BatchPlan | null>(null);
   const [signalFieldMode, setSignalFieldMode] = useState<SignalFieldMode>(() => {
       try {
@@ -971,7 +846,7 @@ function App() {
               onDoubleClick={(e) => {
                 if (
                   desktop &&
-                  !(e.target as Element).closest("button,select,label")
+                  !(e.target as Element).closest("button,select,label,input,.devtools")
                 )
                   windowAction("toggleMaximize");
               }}
@@ -980,7 +855,7 @@ function App() {
                   desktop &&
                   e.button === 0 &&
                   e.detail === 1 &&
-                  !(e.target as Element).closest("button,select,label")
+                  !(e.target as Element).closest("button,select,label,input,.devtools")
                 )
                   windowAction("startDragging");
               }}
@@ -1147,30 +1022,30 @@ function App() {
                     speedUnit={d.speedUnit}
                     onToggleSpeedUnit={d.toggleSpeedUnit}
                   >
-                  {signalFieldMode === "3d" && (
-                    <div className="telemetry-overlay">
-                      <div className="hero-rate">
-                        <small>
-                          <Radio size={12} /> Aggregate bandwidth
-                        </small>
-                        <button
-                          type="button"
-                          className="hero-rate-toggle"
-                          onClick={d.toggleSpeedUnit}
-                          title={
-                            d.speedUnit === "mbps"
-                              ? "Showing Megabits/s (Mbps) — click for Megabytes/s (MB/s)"
-                              : "Showing Megabytes/s (MB/s) — click for Megabits/s (Mbps)"
-                          }
-                        >
-                          <strong>
-                            {formatSpeedValue(shownRate, d.speedUnit)}{" "}
-                            <em>{speedUnitLabel(d.speedUnit)}</em>
-                          </strong>
-                        </button>
+                    {signalFieldMode === "3d" && (
+                      <div className="telemetry-overlay">
+                        <div className="hero-rate">
+                          <small>
+                            <Radio size={12} /> Aggregate bandwidth
+                          </small>
+                          <button
+                            type="button"
+                            className="hero-rate-toggle"
+                            onClick={d.toggleSpeedUnit}
+                            title={
+                              d.speedUnit === "mbps"
+                                ? "Showing Megabits/s (Mbps) — click for Megabytes/s (MB/s)"
+                                : "Showing Megabytes/s (MB/s) — click for Megabits/s (Mbps)"
+                            }
+                          >
+                            <strong>
+                              {formatSpeedValue(shownRate, d.speedUnit)}{" "}
+                              <em>{speedUnitLabel(d.speedUnit)}</em>
+                            </strong>
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
                   </BandwidthWave>
 
                 <div className="command-strip glass lg-sticky-bar lg-refract-bar">
@@ -1317,6 +1192,7 @@ function App() {
                   }}
                   filter={filter}
                   expanded={expanded}
+                  collapsedMax={4}
                   empty={
                     <section className="deskempty glass">
                       <span>
@@ -1339,32 +1215,9 @@ function App() {
                 >
                   {entries.map(entry => <Fragment key={entry.id}>{entry.card}</Fragment>)}
                 </QueuePages>
-                {previewBuild && (
-                  <DemoTools
-                    d={d}
-                    simulateUpdate={simulateUpdate}
-                    onToggleSimulateUpdate={() => setSimulateUpdate((v) => !v)}
-                    onPreviewYouTube={() => {
-                      setPopup(null);
-                      setYoutubeSample(SIMULATION_YOUTUBE_SAMPLE);
-                      setYoutubeUrl(SIMULATION_YOUTUBE_SAMPLE.url);
-                    }}
-                  />
-                )}
               </main>
             </div>
-            <BuildVersion
-              simulateUpdate={simulateUpdate}
-              simulatedUpdate={
-                simulateUpdate
-                  ? {
-                      update_available: true,
-                      latest_version: "1.1.0",
-                      release_url: LATEST_RELEASE_URL,
-                    }
-                  : null
-              }
-            />
+            <BuildVersion />
 
             {confirmClear && (
               <Dialog title="Clear queue?" confirmation close={() => { if (!d.busy) setConfirmClear(false); }}>
@@ -1383,14 +1236,27 @@ function App() {
             )}
             {batch && (
               <Dialog title="Add pasted links" close={() => !d.busy && setBatch(null)}>
-                <BatchPreview plan={batch} busy={d.busy} onCancel={() => setBatch(null)} onStart={async options => {
-                  let warning: string | null = null;
-                  if (await d.run(async () => { warning = await startBatch(options); })) {
-                    setBatch(null);
-                    paste("");
-                    if (warning) d.alert(warning);
-                  }
-                }} />
+                <BatchPreview
+                  plan={batch}
+                  busy={d.busy}
+                  onCancel={() => setBatch(null)}
+                  onResolveViaBrowser={async options => {
+                    let notice: string | null = null;
+                    if (await d.run(async () => { notice = await resolveBatchViaBrowser(options); })) {
+                      setBatch(null);
+                      paste("");
+                      if (notice) d.alert(notice);
+                    }
+                  }}
+                  onStart={async options => {
+                    let warning: string | null = null;
+                    if (await d.run(async () => { warning = await startBatch(options); })) {
+                      setBatch(null);
+                      paste("");
+                      if (warning) d.alert(warning);
+                    }
+                  }}
+                />
                 {d.error && <p className="intake-error" role="alert">{d.error}</p>}
               </Dialog>
             )}

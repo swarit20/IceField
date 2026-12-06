@@ -1,8 +1,10 @@
 // Handle Alt-click bypass and intercept direct downloadable links when SignalField is active.
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
-  const assetTypes = new Set("html htm xhtml php asp aspx jsp cgi mhtml pdf svg webp png jpg jpeg gif bmp tiff ico txt json xml css js mjs map woff woff2 ttf".split(" "));
-  const directDownloadExts = new Set("zip rar 7z tar gz bz2 xz zst tgz tbz2 txz iso img dmg pkg deb rpm appimage apk bin cab mp4 mkv mov webm avi flv wmv mp3 flac wav ogg m4a aac opus part 001 002".split(" "));
+  const assetTypes = new Set("html htm xhtml php asp aspx jsp cgi mhtml svg webp png jpg jpeg gif bmp tiff ico txt json xml css js mjs map woff woff2 ttf".split(" "));
+  const directDownloadExts = new Set("exe msi zip rar 7z tar gz bz2 xz zst tgz tbz2 txz iso img dmg pkg deb rpm appimage apk bin cab mp4 mkv mov webm avi flv wmv mp3 flac wav ogg m4a aac opus pdf part 001 002".split(" "));
+  const bypassedUrls = new Map();
+  const BYPASS_TTL_MS = 15000;
   const state = {
     captureEnabled: true,
     desktopReady: false,
@@ -102,16 +104,38 @@
     return null;
   }
 
+  function findAnchor(e) {
+    if (e.target && typeof e.target.closest === "function") {
+      const hit = e.target.closest("a[href]");
+      if (hit && hit.href) return hit;
+    }
+    if (typeof e.composedPath === "function") {
+      return e.composedPath().find((n) => n instanceof HTMLAnchorElement && n.href) || null;
+    }
+    return null;
+  }
+
+  function isLocalBypassed(url) {
+    const now = Date.now();
+    for (const [k, until] of bypassedUrls) {
+      if (until < now) bypassedUrls.delete(k);
+    }
+    const until = bypassedUrls.get(url);
+    return typeof until === "number" && until >= now;
+  }
+
   function altBypass(e) {
     if (!e.isTrusted || !e.altKey || e.button !== 0) return;
-    const link = e.composedPath().find((n) => n instanceof HTMLAnchorElement && n.href);
+    const link = findAnchor(e);
     if (link && /^https?:\/\//i.test(link.href)) {
+      bypassedUrls.set(link.href, Date.now() + BYPASS_TTL_MS);
       void api.runtime.sendMessage({ type: "alt-bypass", url: link.href }).catch(() => {});
     }
   }
 
+  const clickTarget = typeof document !== "undefined" && typeof document.addEventListener === "function" ? document : window;
   window.addEventListener("pointerdown", altBypass, true);
-  window.addEventListener(
+  clickTarget.addEventListener(
     "click",
     (e) => {
       if (!e.isTrusted) return;
@@ -120,13 +144,21 @@
         return;
       }
       if (e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      const link = e.composedPath().find((n) => n instanceof HTMLAnchorElement && n.href);
-      if (!link) return;
+      const link = findAnchor(e);
+      if (!link || isLocalBypassed(link.href)) return;
       const match = shouldInterceptLink(link);
       if (!match) return;
       e.preventDefault();
-      e.stopImmediatePropagation();
-      void api.runtime.sendMessage({ type: "direct-capture", url: match.url, filename: match.filename }).catch(() => {});
+      if (typeof e.stopPropagation === "function") e.stopPropagation();
+      if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+      void api.runtime
+        .sendMessage({
+          type: "direct-capture",
+          url: match.url,
+          filename: match.filename,
+          referrer: location.href,
+        })
+        .catch(() => {});
     },
     true,
   );

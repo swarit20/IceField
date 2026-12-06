@@ -124,8 +124,8 @@
 
 .desk.dashboard-window .telemetry {
   position: relative;
-  min-height: clamp(192px, 26.5vh, 232px);
-  height: clamp(192px, 26.5vh, 232px);
+  min-height: calc(clamp(174px, 23.8vh, 232px) * 1.3);
+  height: calc(clamp(174px, 23.8vh, 232px) * 1.3);
   border-radius: 24px;
   clip-path: inset(0 round 24px);
   -webkit-clip-path: inset(0 round 24px);
@@ -139,8 +139,13 @@
 }
 
 .desk.dashboard-window .telemetry.mode-2d {
-  min-height: 206px;
-  height: 206px;
+  min-height: calc(clamp(182px, 24.2vh, 206px) * 1.3);
+  height: calc(clamp(182px, 24.2vh, 206px) * 1.3);
+}
+
+.desk.dashboard-window .sf2d-root {
+  height: 100%;
+  min-height: 100%;
 }
 
 .desk.dashboard-window .telemetry.glass::before {
@@ -149,12 +154,12 @@
 
 @media (max-height: 825px) {
   .desk.dashboard-window .telemetry {
-    min-height: clamp(174px, 23.8vh, 208px);
-    height: clamp(174px, 23.8vh, 208px);
+    min-height: calc(clamp(160px, 21.6vh, 188px) * 1.3);
+    height: calc(clamp(160px, 21.6vh, 188px) * 1.3);
   }
   .desk.dashboard-window .telemetry.mode-2d {
-    min-height: clamp(182px, 24.2vh, 206px);
-    height: clamp(182px, 24.2vh, 206px);
+    min-height: calc(clamp(166px, 22vh, 192px) * 1.3);
+    height: calc(clamp(166px, 22vh, 192px) * 1.3);
   }
 }
 

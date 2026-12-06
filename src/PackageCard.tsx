@@ -49,7 +49,8 @@ export function PackageCard({ job, desk, floating = false }: { job: DownloadPack
   const pageCount = Math.max(1, Math.ceil(filteredParts.length / pageSize));
   const currentPage = Math.min(page, pageCount - 1);
   const completed = job.parts.filter(part => part.status === "completed").length;
-  const firstFailure = job.parts.find(part => part.status === "failed");
+  const failedParts = job.parts.filter(part => part.status === "failed");
+  const firstFailure = failedParts[0];
   const rate = job.aggregate_speed_bps;
   const percentage = job.status === "completed" || job.status === "extracting" ? 100 : 100 * (
     job.total_bytes ? job.downloaded_bytes / job.total_bytes : completed / job.parts.length
@@ -88,7 +89,11 @@ export function PackageCard({ job, desk, floating = false }: { job: DownloadPack
       {job.extraction_notice && <p role="status">{job.extraction_notice}</p>}
       {!expanded && firstFailure?.error && <div className="package-actions">
         <p className="package-error" role="status">{firstFailure.error}</p>
-        <JellyGlassButton title="Download the file in your browser, then choose Use for package in SignalField" onClick={() => void act("open_part_page", firstFailure.id)}>Open in browser</JellyGlassButton>
+        {failedParts.length > 1 ? (
+          <JellyGlassButton title="Open all failed parts in your browser — captured downloads automatically re-attach to this bundle" onClick={() => void act("open_failed_parts_in_browser")}>Open all in browser ({failedParts.length})</JellyGlassButton>
+        ) : (
+          <JellyGlassButton title="Open in browser — captured download automatically re-attaches to this bundle" onClick={() => void act("open_part_page", firstFailure.id)}>Open in browser</JellyGlassButton>
+        )}
         <JellyGlassButton onClick={() => {setIncompatible("");setReplacement(firstFailure)}}>Refresh link</JellyGlassButton>
       </div>}
       {expanded && <>

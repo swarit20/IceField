@@ -17,8 +17,9 @@ pub struct Offer {
     pub size: Option<i64>,
     pub mime: String,
     pub referrer: String,
+    #[serde(alias = "userAgent")]
     pub agent: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default, alias = "cookieHeader", skip_serializing_if = "String::is_empty")]
     pub cookie: String,
 }
 impl Offer {

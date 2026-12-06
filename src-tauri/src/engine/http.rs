@@ -51,6 +51,37 @@ pub enum ByteRange {
     Span(i64, i64),
     From(i64),
 }
+fn same_site_redirect(original: &Url, next: &Url) -> bool {
+    if original.origin() == next.origin() {
+        return true;
+    }
+    if original.scheme() != "https" || next.scheme() != "https" {
+        return false;
+    }
+    let (Some(a), Some(b)) = (original.host_str(), next.host_str()) else {
+        return false;
+    };
+    let a = a.trim_end_matches('.').to_ascii_lowercase();
+    let b = b.trim_end_matches('.').to_ascii_lowercase();
+    if a == b || a.ends_with(&format!(".{b}")) || b.ends_with(&format!(".{a}")) {
+        return true;
+    }
+    let pa: Vec<&str> = a.split('.').collect();
+    let pb: Vec<&str> = b.split('.').collect();
+    if pa.len() >= 2 && pb.len() >= 2 {
+        let base_a = format!("{}.{}", pa[pa.len() - 2], pa[pa.len() - 1]);
+        let base_b = format!("{}.{}", pb[pb.len() - 2], pb[pb.len() - 1]);
+        if base_a == base_b
+            && !matches!(
+                (pa[pa.len() - 2], pa[pa.len() - 1].len()),
+                ("co" | "com" | "org" | "net" | "gov" | "edu", 2)
+            )
+        {
+            return true;
+        }
+    }
+    false
+}
 pub async fn request(
     client: &Client,
     method: Method,
@@ -60,7 +91,7 @@ pub async fn request(
     validator: Option<&str>,
 ) -> Result<Response> {
     let mut url = original.clone();
-    let mut forward = true;
+    let mut forward_cookies = true;
     for _ in 0..10 {
         let mut req = client
             .builder(method.clone(), url.clone())
@@ -68,15 +99,15 @@ pub async fn request(
         if method == Method::GET && range == Some(ByteRange::Span(0, 1)) {
             req = req.header("want-repr-digest", "sha-256=10");
         }
-        if forward {
-            for (key, value) in [
-                (COOKIE, &session.cookie),
-                (REFERER, &session.referer),
-                (USER_AGENT, &session.agent),
-            ] {
-                if let Some(v) = value {
-                    req = req.header(key, v);
-                }
+        if let Some(v) = &session.agent {
+            req = req.header(USER_AGENT, v);
+        }
+        if let Some(v) = &session.referer {
+            req = req.header(REFERER, v);
+        }
+        if forward_cookies {
+            if let Some(v) = &session.cookie {
+                req = req.header(COOKIE, v);
             }
         }
         if let Some(range) = range {
@@ -107,7 +138,7 @@ pub async fn request(
             !(url.scheme() == "https" && next.scheme() == "http"),
             "Insecure redirect"
         );
-        forward &= next.origin() == original.origin();
+        forward_cookies &= same_site_redirect(original, &next);
         url = next;
     }
     bail!("Too many HTTP redirects")
@@ -377,4 +408,21 @@ pub fn is_full_response(r: &Response) -> bool {
         && range_bounds(r).is_ok_and(|(start, end, total)| {
             start == 0 && end == total && r.content_length().is_none_or(|n| n == total as u64)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_site_redirect_preserves_subdomains_and_blocks_cross_site() {
+        let landing = Url::parse("https://fuckingfast.co/abc123").unwrap();
+        let cdn = Url::parse("https://dl.fuckingfast.co/dl/token").unwrap();
+        let other = Url::parse("https://evil.example/dl/token").unwrap();
+        let insecure = Url::parse("http://dl.fuckingfast.co/dl/token").unwrap();
+        assert!(same_site_redirect(&landing, &cdn));
+        assert!(same_site_redirect(&cdn, &landing));
+        assert!(!same_site_redirect(&landing, &other));
+        assert!(!same_site_redirect(&landing, &insecure));
+    }
 }

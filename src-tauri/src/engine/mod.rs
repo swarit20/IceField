@@ -397,6 +397,15 @@ impl Engine {
         }
         headers.get("content-length")?.to_str().ok()?.parse().ok()
     }
+    pub(crate) async fn head_is_html(&self, raw: &str) -> bool {
+        let Ok(url) = http::parse_url(raw) else {
+            return false;
+        };
+        let Ok(response) = http::request(&self.client, reqwest::Method::HEAD, &url, &Session::default(), None, None).await else {
+            return false;
+        };
+        crate::resolvers::is_html(response.headers().get("content-type").and_then(|h| h.to_str().ok()))
+    }
     pub async fn refresh(&self, id: i64, new_url: &str, session: Session) -> Result<()> {
         let probe = self.probe(new_url, &session).await?;
         self.refresh_prepared(id, new_url, session, probe).await

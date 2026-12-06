@@ -75,6 +75,7 @@ export function QueuePages({
   sort, onSort,
   clearDisabled,
   settingsSlot,
+  collapsedMax,
 }: {
   ids: number[];
   children: ReactNode;
@@ -86,16 +87,17 @@ export function QueuePages({
   clearDisabled: boolean;
   settingsSlot?: ReactNode;
   expanded?: number | null;
+  collapsedMax?: number;
 }) {
   const [showAll, setShowAll] = useState(false);
   const [compactHeight, setCompactHeight] = useState(() =>
-    typeof window !== "undefined" ? window.matchMedia("(max-height: 800px)").matches : false,
+    typeof window !== "undefined" ? window.matchMedia("(max-height: 650px)").matches : false,
   );
   const items = Children.toArray(children);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(max-height: 800px)");
+    const mq = window.matchMedia("(max-height: 650px)");
     const sync = () => setCompactHeight(mq.matches);
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
@@ -105,7 +107,7 @@ export function QueuePages({
     setShowAll(false);
   }, [filter]);
 
-  const collapsedLimit = compactHeight ? 3 : 4;
+  const collapsedLimit = collapsedMax ?? (compactHeight ? 3 : 4);
   const hasMore = ids.length > collapsedLimit;
   const visibleCount = hasMore && !showAll ? collapsedLimit : ids.length;
   const displayed = items.slice(0, visibleCount);
@@ -125,7 +127,10 @@ export function QueuePages({
         </JellyGlassButton>
         </div>
       </div>
-      <div className="fit-queue">
+      <div
+        className="fit-queue"
+        data-collapsed={!showAll && hasMore ? "true" : undefined}
+      >
         <AnimatePresence initial={false}>
           {displayed.map((item, i) => (
             <motion.div

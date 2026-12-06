@@ -8,13 +8,13 @@ use std::{
     process::Stdio,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, OnceLock,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::Command,
     sync::{watch, Mutex},
 };
@@ -71,7 +71,7 @@ impl fmt::Display for YouTubeError {
             ),
             Self::EngineMissing(bin) => write!(
                 f,
-                "Missing required media engine component ({bin}). Reinstall SignalField or update the sidecar binaries."
+                "Could not prepare built-in media engine ({bin}). Check your internet connection and retry."
             ),
             Self::TimedOut => write!(
                 f,
@@ -484,6 +484,163 @@ pub fn resolve_sidecar(
     base_name: &str,
 ) -> std::result::Result<PathBuf, YouTubeError> {
     resolve_from_paths(sidecar_candidates(app, base_name), base_name)
+}
+
+static SIDECAR_BOOTSTRAP_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn sidecar_bootstrap_url(base_name: &str) -> Option<&'static str> {
+    match base_name {
+        "yt-dlp" => {
+            #[cfg(windows)]
+            {
+                Some("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe")
+            }
+            #[cfg(target_os = "macos")]
+            {
+                Some("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos")
+            }
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                Some("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp")
+            }
+        }
+        "ffmpeg" => {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            {
+                Some("https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip")
+            }
+            #[cfg(not(all(windows, target_arch = "x86_64")))]
+            {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+async fn download_to_file(url: &str, dest_part: &Path) -> Result<()> {
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .timeout(Duration::from_secs(180))
+        .build()?;
+    let mut response = client
+        .get(url)
+        .header(reqwest::header::USER_AGENT, "SignalField-MediaBootstrap")
+        .send()
+        .await?
+        .error_for_status()?;
+    let mut file = tokio::fs::File::create(dest_part).await?;
+    while let Some(chunk) = response.chunk().await? {
+        file.write_all(&chunk).await?;
+    }
+    file.flush().await?;
+    Ok(())
+}
+
+#[cfg(windows)]
+async fn extract_ffmpeg_from_zip(zip_path: &Path, dest_part: &Path) -> Result<()> {
+    let script = concat!(
+        "Add-Type -AssemblyName System.IO.Compression.FileSystem;",
+        "$arch=[System.IO.Compression.ZipFile]::OpenRead($env:SF_ZIP_PATH);",
+        "try{",
+        "$entry=$arch.Entries | Where-Object { $_.FullName -match '(^|/)bin/ffmpeg\\.exe$' } | Select-Object -First 1;",
+        "if(-not $entry){ throw 'ffmpeg.exe not found in archive'; }",
+        "[System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$env:SF_OUT_PATH,$true);",
+        "}finally{$arch.Dispose();}"
+    );
+    let mut cmd = spawn_hidden_command(Path::new("powershell.exe"));
+    cmd.env("SF_ZIP_PATH", zip_path)
+        .env("SF_OUT_PATH", dest_part)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ]);
+    let output = tokio::time::timeout(Duration::from_secs(90), cmd.output())
+        .await
+        .map_err(|_| anyhow!("Timed out extracting built-in ffmpeg"))??;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("Failed extracting built-in ffmpeg: {}", stderr.trim());
+    }
+    Ok(())
+}
+
+pub async fn ensure_sidecar(
+    app: &AppHandle,
+    base_name: &str,
+) -> std::result::Result<PathBuf, YouTubeError> {
+    if let Ok(found) = resolve_sidecar(app, base_name) {
+        return Ok(found);
+    }
+    let lock = SIDECAR_BOOTSTRAP_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock.lock().await;
+    if let Ok(found) = resolve_sidecar(app, base_name) {
+        return Ok(found);
+    }
+
+    let Some(download_url) = sidecar_bootstrap_url(base_name) else {
+        return Err(YouTubeError::EngineMissing(base_name.to_string()));
+    };
+    let Ok(app_data_dir) = app.path().app_data_dir() else {
+        return Err(YouTubeError::EngineMissing(base_name.to_string()));
+    };
+    let bin_dir = app_data_dir.join("bin");
+    if tokio::fs::create_dir_all(&bin_dir).await.is_err() {
+        return Err(YouTubeError::EngineMissing(base_name.to_string()));
+    }
+
+    let final_path = bin_dir.join(format!("{base_name}{}", exe_suffix()));
+    let part_path = bin_dir.join(format!("{base_name}{}.part", exe_suffix()));
+    let _ = tokio::fs::remove_file(&part_path).await;
+
+    if base_name == "ffmpeg" {
+        #[cfg(windows)]
+        {
+            let zip_part = bin_dir.join("ffmpeg-bootstrap.zip.part");
+            let _ = tokio::fs::remove_file(&zip_part).await;
+            println!("[SignalField Media] Bootstrapping built-in ffmpeg into {}", bin_dir.display());
+            if let Err(err) = download_to_file(download_url, &zip_part).await {
+                eprintln!("[SignalField Media] Failed downloading ffmpeg: {err}");
+                let _ = tokio::fs::remove_file(&zip_part).await;
+                return Err(YouTubeError::EngineMissing(base_name.to_string()));
+            }
+            if let Err(err) = extract_ffmpeg_from_zip(&zip_part, &part_path).await {
+                eprintln!("[SignalField Media] Failed extracting ffmpeg: {err}");
+                let _ = tokio::fs::remove_file(&zip_part).await;
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err(YouTubeError::EngineMissing(base_name.to_string()));
+            }
+            let _ = tokio::fs::remove_file(&zip_part).await;
+        }
+        #[cfg(not(windows))]
+        {
+            return Err(YouTubeError::EngineMissing(base_name.to_string()));
+        }
+    } else {
+        println!("[SignalField Media] Bootstrapping built-in {base_name} into {}", bin_dir.display());
+        if let Err(err) = download_to_file(download_url, &part_path).await {
+            eprintln!("[SignalField Media] Failed downloading {base_name}: {err}");
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(YouTubeError::EngineMissing(base_name.to_string()));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&part_path, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    if let Err(err) = tokio::fs::rename(&part_path, &final_path).await {
+        eprintln!("[SignalField Media] Failed finalizing {base_name}: {err}");
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err(YouTubeError::EngineMissing(base_name.to_string()));
+    }
+    println!("[SignalField Media] Built-in {base_name} ready at {}", final_path.display());
+    Ok(final_path)
 }
 
 fn spawn_hidden_command(binary: &Path) -> Command {
@@ -926,7 +1083,11 @@ async fn read_pipe_capped(
 #[tauri::command]
 pub async fn probe_youtube_media(app: AppHandle, url: String) -> Result<YouTubeProbe, String> {
     let normalized = normalize_youtube_url(&url).map_err(|e| format!("{e:#}"))?;
-    let ytdlp = resolve_sidecar(&app, "yt-dlp").map_err(|e| e.to_string())?;
+    let ytdlp = ensure_sidecar(&app, "yt-dlp").await.map_err(|e| e.to_string())?;
+    let prefetch_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = ensure_sidecar(&prefetch_app, "ffmpeg").await;
+    });
     let default_dir = app
         .path()
         .download_dir()
@@ -1634,8 +1795,8 @@ pub async fn enqueue_youtube_download(
         .await
         .map_err(|err| format!("{err:#}"))?;
 
-    let ytdlp = resolve_sidecar(&app, "yt-dlp").map_err(|err| err.to_string())?;
-    let ffmpeg = resolve_sidecar(&app, "ffmpeg").map_err(|err| err.to_string())?;
+    let ytdlp = ensure_sidecar(&app, "yt-dlp").await.map_err(|err| err.to_string())?;
+    let ffmpeg = ensure_sidecar(&app, "ffmpeg").await.map_err(|err| err.to_string())?;
 
     let stem_title = request
         .title

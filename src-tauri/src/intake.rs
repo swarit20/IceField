@@ -81,7 +81,7 @@ pub async fn open_browser(
     )
     .await
 }
-fn browser_session(offer: &Offer) -> Result<Session,String> {
+pub(crate) fn browser_session(offer: &Offer) -> Result<Session,String> {
     Ok(Session {
         cookie: if offer.cookie.is_empty() {
             None

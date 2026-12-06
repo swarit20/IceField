@@ -81,11 +81,26 @@ export function BandwidthWave({
 
   useEffect(() => {
     if (active) {
+      window.clearTimeout(testResultTimerRef.current);
       setTestResultAvg(null);
       setTestResultPeak(null);
       setTestAvgBps(0);
     }
   }, [active]);
+
+  // Dissolve the speed-test Peak pill 5 seconds after the speed test finishes
+  // while keeping the frozen start-to-end Avg pill visible.
+  useEffect(() => {
+    window.clearTimeout(testResultTimerRef.current);
+    if (!testing && testResultPeak !== null && testResultPeak > 0) {
+      testResultTimerRef.current = window.setTimeout(() => {
+        setTestResultPeak(null);
+      }, 5000);
+    }
+    return () => {
+      window.clearTimeout(testResultTimerRef.current);
+    };
+  }, [testing, testResultPeak]);
 
   useEffect(() => {
     if (!desktop || demoMode) return;
