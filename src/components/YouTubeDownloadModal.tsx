@@ -35,6 +35,8 @@ export type YouTubeDownloadModalProps = {
     title: string;
     format: string;
     mediaType: "video" | "audio";
+    outputDir: string;
+    estimatedBytes?: number;
   }) => Promise<void> | void;
 };
 
@@ -108,6 +110,17 @@ export function YouTubeDownloadModal({
     };
   }, [url, sampleData]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (!submitting) onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [submitting, onClose]);
+
   const selectedVideoOption =
     probe?.videoOptions.find((opt) => opt.height === resolution) ??
     probe?.videoOptions[0] ??
@@ -154,6 +167,8 @@ export function YouTubeDownloadModal({
           title: probe.title,
           format: chosenFormat,
           mediaType,
+          outputDir: cleanDir,
+          estimatedBytes: estimatedBytes ?? undefined,
         });
         onClose();
         return;

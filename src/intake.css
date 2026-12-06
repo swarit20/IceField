@@ -1096,12 +1096,13 @@ dialog.intake-panel {
   box-shadow: var(--specular);
 }
 
-.desk .yt-droplet-btn {
+.desk button.yt-droplet-btn {
   position: relative;
   z-index: 0;
   isolation: isolate;
   display: flex;
   align-items: center;
+  min-width: 0;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
@@ -1111,25 +1112,26 @@ dialog.intake-panel {
     transform 0.22s ease,
     background 0.2s ease,
     border-color 0.2s ease,
+    box-shadow 0.2s ease,
     color 0.2s ease;
 }
 
-.desk .yt-droplet-btn:hover:not(:disabled) {
+.desk button.yt-droplet-btn:hover:not(:disabled) {
   transform: translateY(-0.5px);
 }
 
-.desk .yt-droplet-btn:active:not(:disabled) {
+.desk button.yt-droplet-btn:active:not(:disabled) {
   transform: scale(0.985);
 }
 
-.desk .yt-droplet-btn > svg,
-.desk .yt-droplet-btn > span:not(.droplet-lens) {
+.desk button.yt-droplet-btn > svg,
+.desk button.yt-droplet-btn > span:not(.droplet-lens) {
   position: relative;
   z-index: 1;
   pointer-events: none;
 }
 
-.desk .yt-mode-btn {
+.desk button.yt-mode-btn {
   justify-content: center;
   gap: 7px;
   padding: 8px 14px;
@@ -1137,32 +1139,34 @@ dialog.intake-panel {
   font-weight: 550;
 }
 
-.desk .yt-option-btn {
+.desk button.yt-option-btn {
   justify-content: flex-start;
-  padding: 8px 16px;
+  padding: 8px 14px;
   border-color: color-mix(in srgb, var(--line) 80%, transparent);
   background: color-mix(in srgb, var(--panel) 48%, transparent);
+  box-shadow: var(--specular);
 }
 
-.desk .yt-res-btn {
+.desk button.yt-res-btn {
   border-radius: 18px;
-  padding: 8px 12px;
+  padding: 8px 10px;
 }
 
-.desk .yt-droplet-btn:hover:not(.chosen):not(:disabled) {
+.desk button.yt-droplet-btn:hover:not(.chosen):not(:disabled) {
   background: color-mix(in srgb, var(--surface) 76%, var(--soft));
   border-color: color-mix(in srgb, var(--cyan) 32%, var(--line));
   color: var(--text);
 }
 
-.desk .yt-droplet-btn.chosen,
-.desk .yt-droplet-btn.chosen:hover:not(:disabled) {
+.desk button.yt-droplet-btn.chosen,
+.desk button.yt-droplet-btn.chosen:hover:not(:disabled) {
   background: transparent;
   border-color: transparent;
+  box-shadow: none;
   color: var(--ice);
 }
 
-.desk .yt-droplet-btn .yt-active-pill {
+.desk button.yt-droplet-btn .yt-active-pill {
   border-radius: inherit;
 }
 
@@ -1193,7 +1197,7 @@ dialog.intake-panel {
 
 .yt-pill-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 8px;
 }
 
@@ -1209,12 +1213,16 @@ dialog.intake-panel {
   gap: 2px;
   text-align: left;
   min-width: 0;
+  width: 100%;
 }
 
 .yt-pill-copy strong {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 640;
   color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .yt-droplet-btn.chosen .yt-pill-copy strong {
@@ -1227,9 +1235,12 @@ dialog.intake-panel {
   color: var(--muted);
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.yt-browse-pill {
+.folderline .yt-browse-pill {
   padding: 7px 11px;
 }
 
@@ -1240,6 +1251,7 @@ dialog.intake-panel {
 .yt-footer-actions {
   margin-top: 2px;
   padding-top: 4px;
+  flex-wrap: wrap;
 }
 
 .yt-footer-actions > button:first-child {
@@ -1255,6 +1267,19 @@ dialog.intake-panel {
 .yt-total-readout strong {
   font-family: var(--mono);
   color: var(--ice);
+}
+
+@media (max-width: 480px) {
+  .yt-media-card,
+  .yt-shimmer-hero {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+  .yt-thumb {
+    width: 112px;
+  }
+  .yt-shimmer-thumb {
+    height: 63px;
+  }
 }
 
 .yt-drop-overlay {

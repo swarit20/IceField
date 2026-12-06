@@ -692,11 +692,18 @@ function App() {
       }
     };
 
+    const onDragReset = () => {
+      dragDepthRef.current = 0;
+      setDragUrlOverlay(false);
+    };
+
     window.addEventListener("paste", onGlobalPaste);
     window.addEventListener("dragenter", onDragEnter);
     window.addEventListener("dragover", onDragOver);
     window.addEventListener("dragleave", onDragLeave);
     window.addEventListener("drop", onDrop);
+    window.addEventListener("dragend", onDragReset);
+    window.addEventListener("blur", onDragReset);
     return () => {
       alive = false;
       window.removeEventListener("paste", onGlobalPaste);
@@ -704,6 +711,8 @@ function App() {
       window.removeEventListener("dragover", onDragOver);
       window.removeEventListener("dragleave", onDragLeave);
       window.removeEventListener("drop", onDrop);
+      window.removeEventListener("dragend", onDragReset);
+      window.removeEventListener("blur", onDragReset);
       void stopYtListen?.then((stop) => stop()).catch(() => {});
     };
   }, [isDashboardView, popup, youtubeUrl, confirmClear, batch, d.demo]);
@@ -1414,7 +1423,17 @@ function App() {
                 }}
                 onSimulateEnqueue={async (req) => {
                   if (!d.demo) d.preview(true);
-                  await d.run(() => d.add(`${req.url}#${req.format}`, false, 8));
+                  const safeName =
+                    req.title.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "_").trim() ||
+                    "youtube-media";
+                  await d.run(() =>
+                    d.add(`${req.url}#${req.format}`, false, 8, {
+                      name: `${safeName}.${req.format}`,
+                      folder: req.outputDir || "Downloads/SignalField",
+                      category: req.mediaType === "audio" ? "Audio" : "Videos",
+                      size: req.estimatedBytes ?? 186_000_000,
+                    }),
+                  );
                 }}
               />
             )}

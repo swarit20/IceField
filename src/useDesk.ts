@@ -389,6 +389,8 @@ export function useDesk(speedTestActive = false) {
     [error, alert] = useState(""),
     [history, setHistory] = useState<Record<number, number[]>>({}),
     [previewHud, setHud] = useState<number | null>(null);
+  const demoRef = useRef(demo);
+  demoRef.current = demo;
   const activeTransfers = data.items.some((j) => j.status === "active");
   const activeRef = useRef(activeTransfers);
   activeRef.current = activeTransfers;
@@ -565,6 +567,7 @@ export function useDesk(speedTestActive = false) {
   }, [data]);
   function preview(on: boolean) {
     if (!previewBuild) return;
+    demoRef.current = on;
     setDemo(on);
     setData(on ? seeded() : blank());
     previous.current = null;
@@ -664,7 +667,7 @@ export function useDesk(speedTestActive = false) {
     const parsed = new URL(url);
     if (!["http:", "https:"].includes(parsed.protocol))
       throw Error("Enter an HTTP or HTTPS URL.");
-    if (!demo) {
+    if (!demoRef.current) {
       await invoke("start_download", {
         url,
         name: null,

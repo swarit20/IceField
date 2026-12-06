@@ -102,7 +102,7 @@ export function isYouTubeUrl(raw: string): boolean {
       return slug.length > 0 && !slug.includes("/");
     }
     if (YOUTUBE_HOSTS.has(host)) {
-      if (parsed.pathname === "/watch") {
+      if (parsed.pathname === "/watch" || parsed.pathname === "/watch/") {
         return Boolean(parsed.searchParams.get("v")?.trim());
       }
       if (parsed.pathname.startsWith("/shorts/")) {
