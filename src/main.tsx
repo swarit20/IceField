@@ -73,6 +73,7 @@ import { BatchPreview, pastedLinks, isBatchPaste, previewBatch, startBatch, type
 import { BandwidthWave, type SignalFieldMode } from "./SignalField";
 import { invoke } from "@tauri-apps/api/core";
 import { BuildVersion } from "./BuildVersion";
+import { LATEST_RELEASE_URL } from "./constants";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./theme.css";
 import "./desk.css";
@@ -399,7 +400,15 @@ function Card({
   );
 }
 
-function DemoTools({ d }: { d: Desk }) {
+function DemoTools({
+  d,
+  simulateUpdate,
+  onToggleSimulateUpdate,
+}: {
+  d: Desk;
+  simulateUpdate: boolean;
+  onToggleSimulateUpdate: () => void;
+}) {
   const [open, show] = useState(false),
     [chosen, set] = useState(1);
   const j = d.data.items.find((v) => v.id === chosen) || d.data.items[0];
@@ -418,7 +427,17 @@ function DemoTools({ d }: { d: Desk }) {
       {open && (
         <div className="devtools-drawer">
           {!d.demo ? (
-            <button onClick={() => d.preview(true)}>Enter simulation</button>
+            <div className="pills">
+              <button onClick={() => d.preview(true)}>Enter simulation</button>
+              <button
+                type="button"
+                aria-pressed={simulateUpdate}
+                className={simulateUpdate ? "is-sim-update" : undefined}
+                onClick={onToggleSimulateUpdate}
+              >
+                Simulate GitHub Update
+              </button>
+            </div>
           ) : (
             <>
               <select
@@ -460,6 +479,14 @@ function DemoTools({ d }: { d: Desk }) {
                 >
                   Add simulated transfer
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={simulateUpdate}
+                  className={simulateUpdate ? "is-sim-update" : undefined}
+                  onClick={onToggleSimulateUpdate}
+                >
+                  Simulate GitHub Update
+                </button>
                 {desktop && (
                   <button onClick={() => d.preview(false)}>
                     Local workspace
@@ -495,6 +522,7 @@ function App() {
   const [testRateBps, setTestRateBps] = useState<number | null>(null);
   const d = useDesk(testRateBps !== null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [simulateUpdate, setSimulateUpdate] = useState(false);
   const [batch, setBatch] = useState<BatchPlan | null>(null);
   const [signalFieldMode, setSignalFieldMode] = useState<SignalFieldMode>(() => {
       try {
@@ -1130,10 +1158,26 @@ function App() {
                 >
                   {entries.map(entry => <Fragment key={entry.id}>{entry.card}</Fragment>)}
                 </QueuePages>
-                {previewBuild && <DemoTools d={d} />}
+                {previewBuild && (
+                  <DemoTools
+                    d={d}
+                    simulateUpdate={simulateUpdate}
+                    onToggleSimulateUpdate={() => setSimulateUpdate((v) => !v)}
+                  />
+                )}
               </main>
             </div>
-            <BuildVersion />
+            <BuildVersion
+              simulatedUpdate={
+                simulateUpdate
+                  ? {
+                      update_available: true,
+                      latest_version: "1.1.0",
+                      release_url: LATEST_RELEASE_URL,
+                    }
+                  : null
+              }
+            />
 
             {confirmClear && (
               <Dialog title="Clear queue?" confirmation close={() => { if (!d.busy) setConfirmClear(false); }}>

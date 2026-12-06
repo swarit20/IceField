@@ -9,15 +9,26 @@ import { desktop } from "./platform";
 type UpdateState = "up_to_date" | "available" | "required";
 type UpdateStatus = { state: UpdateState; version: string | null };
 
+export type GithubUpdateStatus = {
+  update_available: boolean;
+  latest_version: string;
+  release_url: string;
+};
+
+type BuildVersionProps = {
+  simulatedUpdate?: GithubUpdateStatus | null;
+};
+
 declare global {
   interface Window {
     __previewUpdateState?: (state: UpdateState | null) => void;
   }
 }
 
-export function BuildVersion() {
+export function BuildVersion({ simulatedUpdate = null }: BuildVersionProps) {
   const [version, setVersion] = useState<string>(packageJson.version);
   const [status, setStatus] = useState<UpdateStatus>({ state: "up_to_date", version: null });
+  const [githubUpdate, setGithubUpdate] = useState<GithubUpdateStatus | null>(null);
   const [preview, setPreview] = useState<UpdateState | null>(null);
   useEffect(() => {
     const showPreview = (state: UpdateState | null) => {
@@ -27,37 +38,60 @@ export function BuildVersion() {
     };
     window.__previewUpdateState = showPreview;
     let alive = true;
-    let received = false;
+    let receivedManifest = false;
+    let receivedGithub = false;
     const registration = desktop ? listen<UpdateStatus>("update-status", ({ payload }) => {
-      received = true;
+      receivedManifest = true;
       if (alive) {
         setStatus(payload);
+      }
+    }) : undefined;
+    const githubRegistration = desktop ? listen<GithubUpdateStatus>("github-update-status", ({ payload }) => {
+      receivedGithub = true;
+      if (alive) {
+        setGithubUpdate(payload);
       }
     }) : undefined;
     if (desktop) {
       void getVersion().then(value => { if (alive) setVersion(value); }).catch(() => {});
       void registration?.then(() => invoke<UpdateStatus>("update_status")).then(value => {
-        if (alive && !received && value) setStatus(value);
+        if (alive && !receivedManifest && value) setStatus(value);
+      }).catch(() => {});
+      void githubRegistration?.then(() => invoke<GithubUpdateStatus>("check_github_update")).then(value => {
+        if (alive && !receivedGithub && value) setGithubUpdate(value);
       }).catch(() => {});
     }
     return () => {
       alive = false;
       if (window.__previewUpdateState === showPreview) delete window.__previewUpdateState;
       void registration?.then(stop => stop()).catch(() => {});
+      void githubRegistration?.then(stop => stop()).catch(() => {});
     };
   }, []);
 
-  const updateAvailable = (preview ?? status.state) !== "up_to_date";
+  const simulatedActive = simulatedUpdate?.update_available ? simulatedUpdate : null;
+  const previewActive = preview && preview !== "up_to_date"
+    ? { update_available: true, latest_version: "1.1.0", release_url: LATEST_RELEASE_URL }
+    : null;
+  const githubActive = githubUpdate?.update_available ? githubUpdate : null;
+  const manifestActive = status.state !== "up_to_date" && status.version
+    ? { update_available: true, latest_version: status.version, release_url: LATEST_RELEASE_URL }
+    : null;
+  const activeUpdate = simulatedActive ?? previewActive ?? githubActive ?? manifestActive;
+  const updateAvailable = Boolean(activeUpdate);
+  const releaseUrl = activeUpdate?.release_url || LATEST_RELEASE_URL;
+  const latestVersion = activeUpdate?.latest_version || version;
+
   return (
     <a className={`build-version sf-version${updateAvailable ? " is-update" : ""}`}
-      href={LATEST_RELEASE_URL} target="_blank" rel="noopener noreferrer"
+      href={releaseUrl} target="_blank" rel="noopener noreferrer"
       onClick={event => {
         if (!desktop) return;
         event.preventDefault();
-        void invoke("open_challenge_page", { url: LATEST_RELEASE_URL }).catch(console.error);
+        void invoke("open_challenge_page", { url: releaseUrl }).catch(console.error);
       }}
-      title={updateAvailable ? "Update available · View latest release on GitHub" : "View latest release on GitHub"}>
-      SignalField v{version}
+      title={updateAvailable ? `Update available (v${latestVersion}) — View latest release on GitHub` : "View latest release on GitHub"}>
+      {updateAvailable ? `Update Available • v${latestVersion}` : `SignalField v${version}`}
     </a>
   );
 }

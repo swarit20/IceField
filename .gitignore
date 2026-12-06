@@ -1,9 +1,17 @@
+.env
+.env.*
+*.key
+*.pem
+.codex/
+.antigravity/
+AGENTS.md
 node_modules/
 dist/
 target/
 outputs/
 releases/
 installer/assets/payload.zip
+store-assets/chrome/real-inputs/
 *.log
 src-tauri/gen/
 

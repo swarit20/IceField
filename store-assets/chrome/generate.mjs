@@ -8,11 +8,13 @@ const TMP_DIR = join(OUT_DIR, ".tmp-render");
 mkdirSync(OUT_DIR, { recursive: true });
 mkdirSync(TMP_DIR, { recursive: true });
 
+const PROGRAM_FILES = process.env.PROGRAMFILES || "";
+const PROGRAM_FILES_X86 = process.env["ProgramFiles(x86)"] || "";
 const BROWSER_CANDIDATES = [
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+  join(PROGRAM_FILES, "Google", "Chrome", "Application", "chrome.exe"),
+  join(PROGRAM_FILES_X86, "Microsoft", "Edge", "Application", "msedge.exe"),
+  join(PROGRAM_FILES, "Microsoft", "Edge", "Application", "msedge.exe"),
+  join(PROGRAM_FILES_X86, "Google", "Chrome", "Application", "chrome.exe"),
 ];
 const BROWSER = BROWSER_CANDIDATES.find((p) => existsSync(p));
 if (!BROWSER) {

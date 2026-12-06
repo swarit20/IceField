@@ -301,6 +301,7 @@ fn main() {
             commands::open_challenge_page,
             commands::open_support_url,
             queue_power::set_queue_power, queue_power::queue_power_status,
+            updates::check_github_update,
             updates::update_status,
             updates::apply_update,
             browser::browser_connected,

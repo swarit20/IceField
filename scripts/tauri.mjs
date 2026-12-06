@@ -1,3 +1,4 @@
+import { sanitizedRustEnv } from "./rust-env.mjs";
 import { spawnSync } from "node:child_process";
 import { closeSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -14,7 +15,10 @@ const shouldVersion = command[0] === "build" &&
   !options.some(option => ["-h", "--help", "-V", "--version"].includes(option));
 
 function run(args) {
-  const result = spawnSync(process.execPath, [cli, ...args], { stdio: "inherit" });
+  const result = spawnSync(process.execPath, [cli, ...args], {
+    stdio: "inherit",
+    env: sanitizedRustEnv(),
+  });
   if (result.error) throw result.error;
   return result.status ?? 1;
 }

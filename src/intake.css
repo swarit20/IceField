@@ -321,11 +321,7 @@
 .dashboard-window .build-version {
   flex: none;
   align-self: flex-end;
-  margin: 0 11px 6px 0;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background: transparent;
+  margin: 0 20px 9px 0;
   color: var(--muted);
   font-family: inherit;
   font-size: 12px;
@@ -333,17 +329,17 @@
   font-variant-numeric: tabular-nums;
   text-decoration: none;
   cursor: pointer;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition: color 150ms ease, text-shadow 150ms ease;
 }
 .dashboard-window .build-version:hover,
 .dashboard-window .build-version:focus-visible {
-  background: rgba(242, 250, 255, 0.72);
-  border-color: rgba(130, 184, 206, 0.5);
   color: var(--text);
+  text-shadow: 0 0 8px rgba(255, 255, 255, 0.72);
 }
 .dashboard-window .build-version:focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 2px;
+  border-radius: 4px;
 }
 .dashboard-window .build-version-anchor .build-version.is-about {
   margin: 0;
@@ -403,12 +399,19 @@
   color: var(--muted);
 }
 .dashboard-window .build-version.is-update {
-  color: #86152d;
+  color: #6b0f1a;
   font-weight: 600;
   cursor: pointer;
 }
-.dashboard-window .build-version.is-update:hover:not(:disabled) {
-  text-shadow: 0 0 7px #fff6f5;
+.dashboard-window .build-version.is-update:hover:not(:disabled),
+.dashboard-window .build-version.is-update:focus-visible {
+  color: #4c0519;
+  text-shadow: 0 0 8px rgba(255, 241, 242, 0.88);
+}
+.dashboard-window .devtools .pills button.is-sim-update {
+  color: #991b1b;
+  background: linear-gradient(180deg, rgba(254, 242, 242, 0.94), rgba(254, 202, 202, 0.84));
+  border-color: rgba(220, 38, 38, 0.55);
 }
 .dashboard-window .telemetry {
   margin-bottom: 22px;

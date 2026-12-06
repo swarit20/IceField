@@ -4,11 +4,9 @@ use crate::engine::{
     Engine, Entry,
 };
 use tauri::{Manager, State};
-const LATEST_RELEASE_URL: &str = "https://github.com/swarit20/SignalField/releases/latest";
-
 fn is_allowed_external_page(url: &reqwest::Url) -> bool {
     url.scheme() == "https"
-        && (url.as_str() == LATEST_RELEASE_URL || crate::resolvers::is_landing_link(url.as_str()))
+        && (crate::updates::is_repo_release_url(url) || crate::resolvers::is_landing_link(url.as_str()))
 }
 
 #[tauri::command]
@@ -150,8 +148,20 @@ mod tests {
 
     #[test]
     fn allows_latest_release_page_and_blocks_arbitrary_urls() {
-        let release = crate::engine::http::parse_url(LATEST_RELEASE_URL).unwrap();
+        let release =
+            crate::engine::http::parse_url("https://github.com/swarit20/SignalField/releases/latest")
+                .unwrap();
         assert!(is_allowed_external_page(&release));
+
+        let tag_release =
+            crate::engine::http::parse_url("https://github.com/swarit20/SignalField/releases/tag/v1.0.1")
+                .unwrap();
+        assert!(is_allowed_external_page(&tag_release));
+
+        let other_repo =
+            crate::engine::http::parse_url("https://github.com/other/repo/releases/latest")
+                .unwrap();
+        assert!(!is_allowed_external_page(&other_repo));
 
         let placeholder = crate::engine::http::parse_url("https://www.google.com/").unwrap();
         assert!(!is_allowed_external_page(&placeholder));

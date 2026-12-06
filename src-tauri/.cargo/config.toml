@@ -1,0 +1,20 @@
+# Remap source and relative paths to portable prefixes for clean builds.
+# Release wrapper scripts in scripts/ also supply dynamic workspace (/build)
+# and user home (/user) prefixes via CARGO_ENCODED_RUSTFLAGS.
+[build]
+rustflags = [
+  "--remap-path-prefix=src-tauri=/build/src-tauri",
+  "--remap-path-prefix=native-host=/build/native-host",
+  "--remap-path-prefix=.=/build",
+  "--remap-path-prefix=..=/build",
+]
+
+[target.'cfg(target_env = "msvc")']
+rustflags = [
+  "--remap-path-prefix=src-tauri=/build/src-tauri",
+  "--remap-path-prefix=native-host=/build/native-host",
+  "--remap-path-prefix=.=/build",
+  "--remap-path-prefix=..=/build",
+  "-C",
+  "link-arg=/PDBALTPATH:%_PDB%",
+]

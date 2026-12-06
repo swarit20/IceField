@@ -1,4 +1,5 @@
 import { stageExtension } from "./extension-files.mjs";
+import { sanitizedRustEnv } from "./rust-env.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -120,6 +121,7 @@ function buildInstallerBinary() {
   const res = spawnSync("cargo", args, {
     stdio: "inherit",
     windowsHide: true,
+    env: sanitizedRustEnv(),
   });
   if (res.status !== 0) {
     process.exit(res.status ?? 1);
