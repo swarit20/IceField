@@ -1,0 +1,2 @@
+ALTER TABLE downloads ADD COLUMN queue_hidden INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE download_packages ADD COLUMN queue_hidden INTEGER NOT NULL DEFAULT 0;

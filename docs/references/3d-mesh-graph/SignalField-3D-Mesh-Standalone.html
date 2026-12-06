@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignalField · 3D Mesh Reference (Y2K Aero + Quadratic Splines)</title>
+  <style>
+    :root {
+      --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+      --page-bg:
+        radial-gradient(ellipse at 82% 88%, #c7f0dc 0%, transparent 54%),
+        radial-gradient(ellipse at 14% 12%, #bce6fa 0%, transparent 48%),
+        linear-gradient(135deg, #c8e8f6 0%, #eef8fb 54%, #d5f1eb 100%);
+      --card-bg:
+        radial-gradient(ellipse at 60% 114%, rgba(56, 232, 222, 0.42) 0%, transparent 64%),
+        linear-gradient(180deg, #87cdd8 0%, #48adc0 26%, #16869c 58%, #159da8 84%, #22c0bc 100%);
+      --tip-bg: linear-gradient(180deg, rgba(248, 255, 255, 0.95) 0%, rgba(222, 250, 253, 0.92) 100%);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 22px 14px;
+      background: var(--page-bg); color: #143648;
+      font: 14px "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+    }
+    main { width: min(980px, 94vw); display: flex; flex-direction: column; gap: 12px; }
+    header, footer { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
+    header h1 { margin: 0; font-size: 24px; letter-spacing: -0.03em; }
+    header span, footer { font-size: 12px; color: #4b6d7f; }
+    .hero-card {
+      position: relative; width: 100%; height: 290px; overflow: hidden; border-radius: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.78); background: var(--card-bg); color: #fff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 18px 38px -16px rgba(10, 96, 118, 0.34);
+      user-select: none;
+    }
+    .aero-sheen {
+      position: absolute; inset: 0; z-index: 6; pointer-events: none;
+      background: linear-gradient(122deg, rgba(255,255,255,0.30) 0%, rgba(255,255,255,0.11) 28%, rgba(255,255,255,0.02) 42%, transparent 44%);
+    }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; cursor: crosshair; display: block; }
+    .hud { position: relative; z-index: 10; display: flex; justify-content: space-between; padding: 18px 24px 0; pointer-events: none; }
+    .hud small { font-size: 11px; letter-spacing: 0.9px; text-transform: uppercase; opacity: 0.9; }
+    .hud strong { display: block; font-size: 38px; font-weight: 560; letter-spacing: -1.6px; font-variant-numeric: tabular-nums; }
+    .hud em { font: 550 12.5px monospace; font-style: normal; opacity: 0.9; }
+    .controls { pointer-events: auto; display: flex; gap: 7px; align-items: center; }
+    button {
+      height: 28px; padding: 0 12px; border-radius: 999px; cursor: pointer; font: 600 12px inherit;
+      color: #fff; border: 1px solid rgba(255, 255, 255, 0.76);
+      background: linear-gradient(180deg, rgba(255,255,255,0.44), rgba(224,252,255,0.18) 50%, rgba(176,244,248,0.28));
+      box-shadow: 0 4px 12px rgba(6,64,82,0.20), inset 0 1px 0 rgba(255,255,255,0.92);
+    }
+    button.is-active { background: linear-gradient(180deg, rgba(228,255,250,0.6), rgba(128,242,236,0.36)); }
+    .vertex-tip {
+      position: absolute; z-index: 20; pointer-events: none; padding: 6px 11px; border-radius: 12px;
+      background: var(--tip-bg); border: 1px solid rgba(255,255,255,0.98); color: #063142;
+      box-shadow: 0 10px 24px rgba(6,66,84,0.26); white-space: nowrap; opacity: 0;
+      transform: translate(-50%, -100%) scale(0.94); transition: opacity 90ms ease, transform 150ms var(--spring);
+      font-variant-numeric: tabular-nums;
+    }
+    .vertex-tip.is-visible { opacity: 1; transform: translate(-50%, -120%) scale(1); }
+    .vtip-main { display: flex; gap: 6px; align-items: center; font-weight: 700; font-size: 12.5px; }
+    .vtip-age { font-size: 11px; color: #296578; font-weight: 600; }
+    .vtip-meta { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 600; color: #296578; margin-top: 2px; }
+    .vtip-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+    .dock { display: flex; flex-wrap: wrap; gap: 7px; padding: 10px 14px; border-radius: 16px; background: rgba(255,255,255,0.78); border: 1px solid #fff; }
+    .dock button { color: #174054; border-color: rgba(148,202,218,0.62); background: linear-gradient(180deg, rgba(255,255,255,0.9), rgba(232,250,253,0.7)); }
+    .dock button.is-active { background: linear-gradient(180deg, rgba(196,248,246,0.98), rgba(124,232,234,0.66)); color: #053d44; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>SignalField · 3D Mesh Reference</h1>
+      <span>Y2K Aero · Midpoint quadraticCurveTo() Splines</span>
+    </header>
+    <section id="heroCard" class="hero-card">
+      <canvas id="c" tabindex="0"></canvas>
+      <div class="aero-sheen"></div>
+      <div class="hud">
+        <div>
+          <small>Aggregate bandwidth</small>
+          <strong><span id="rate">0.0</span> <em>Mbps</em></strong>
+        </div>
+        <div class="controls">
+          <button id="pauseBtn" type="button">Pause</button>
+        </div>
+      </div>
+      <div id="tip" class="vertex-tip">
+        <div class="vtip-main"><span id="tipSpd">0.0 Mbps</span> &middot; <span id="tipAge" class="vtip-age">Now</span></div>
+        <div class="vtip-meta"><span id="tipDot" class="vtip-dot"></span><span id="tipSrc">Idle</span></div>
+      </div>
+    </section>
+    <div class="dock">
+      <button type="button" class="is-active" data-mode="dynamic">Dynamic</button>
+      <button type="button" data-mode="idle">Idle (0 Mbps · hover calm ocean)</button>
+      <button type="button" data-res="turbo">Low (38&times;68)</button>
+      <button type="button" class="is-active" data-res="balanced">Balanced (48&times;84)</button>
+      <button type="button" data-res="ultra">Ultra (60&times;104)</button>
+    </div>
+    <footer>
+      <span>Hover or &larr; &rarr; real crest &middot; &uarr; &darr; off-crest</span>
+      <span>Saved in docs/references/3d-mesh-graph/</span>
+    </footer>
+  </main>
+  <script>
+    const DENSITIES = { turbo: [38, 68, 1.0], balanced: [48, 84, 1.5], ultra: [60, 104, 2.0] };
+    const U_MIN = -0.38, U_MAX = 1.38, Z_FAR = 2.65, Z_NEAR = -1.25, SAMPLE_LEN = 303, SAMPLE_HZ = 5;
+    const card = document.getElementById("heroCard"), c = document.getElementById("c"), ctx = c.getContext("2d");
+    const rateEl = document.getElementById("rate"), tip = document.getElementById("tip");
+    const tipSpd = document.getElementById("tipSpd"), tipAge = document.getElementById("tipAge");
+    const tipSrc = document.getElementById("tipSrc"), tipDot = document.getElementById("tipDot");
+    const MAX_V = 61 * 105;
+    const px = new Float32Array(MAX_V), py = new Float32Array(MAX_V);
+    const colU = new Float32Array(105), colSpd = new Float32Array(105), colCrestRow = new Int16Array(105);
+    const samples = new Float32Array(SAMPLE_LEN), rowFill = [];
+    let rows = 48, cols = 84, dprCap = 1.5, w = 900, h = 290, mode = "dynamic", paused = false;
+    let hovered = false, ptr = { active: false, x: 0, y: 0 }, kbd = { active: false, r: -1, c: -1, real: true };
+    let clock = 68, lastNow = performance.now(), lastSample = -304, wireGrad, veilGrad;
+
+    function rebuild() {
+      const stride = cols + 1;
+      for (let i = 0; i <= cols; i++) colU[i] = U_MIN + (i / cols) * (U_MAX - U_MIN);
+      rowFill.length = rows + 1;
+      for (let r = 0; r <= rows; r++) {
+        const rf = r / rows;
+        rowFill[r] = `rgba(${Math.round(52 - 36 * rf)},${Math.round(142 + (rf > 0.58 ? (rf - 0.58) * 52 : -4 * rf))},${Math.round(158 + (rf > 0.58 ? (rf - 0.58) * 32 : -2 * rf))},${(0.85 + 0.04 * rf).toFixed(2)})`;
+      }
+      wireGrad = ctx.createLinearGradient(0, 0, w, 0);
+      [[0,"#dcfcff"],[0.28,"#ffffff"],[0.56,"#b8fff3"],[0.82,"#8ef5ff"],[1,"#eaffff"]].forEach(([a,v]) => wireGrad.addColorStop(a, v));
+      veilGrad = ctx.createLinearGradient(0, 0, 0, h * 0.4);
+      [[0,"rgba(128,202,214,0.96)"],[0.36,"rgba(84,178,194,0.72)"],[0.74,"rgba(34,144,164,0.20)"],[1,"rgba(22,134,156,0)"]].forEach(([a,v]) => veilGrad.addColorStop(a, v));
+    }
+    const presetSpeed = (t) => {
+      if (mode === "idle") return 0;
+      const u = ((t % 75) + 75) % 75;
+      return 6 + 32 * Math.exp(-((u - 27) ** 2) / 75) + 44 * Math.exp(-((u - 40) ** 2) / 35) + 24 * Math.exp(-((u - 61) ** 2) / 48) + 2 * Math.sin(t * 0.45) + 1.6 * Math.sin(t * 0.82);
+    };
+    const resize = () => {
+      w = card.clientWidth; h = card.clientHeight;
+      const d = Math.min(devicePixelRatio || 1, dprCap);
+      c.width = Math.round(w * d); c.height = Math.round(h * d);
+      ctx.setTransform(d, 0, 0, d, 0, 0); rebuild();
+    };
+    new ResizeObserver(resize).observe(card); resize();
+
+    function frame(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000)); lastNow = now;
+      if (!paused) {
+        clock += dt;
+        const end = Math.floor(clock * SAMPLE_HZ);
+        if (lastSample < -SAMPLE_LEN) {
+          for (let i = 0; i < SAMPLE_LEN; i++) samples[i] = presetSpeed((end - SAMPLE_LEN + 1 + i) / SAMPLE_HZ);
+          lastSample = end;
+        } else if (end > lastSample) {
+          const d = Math.min(SAMPLE_LEN, end - lastSample);
+          samples.copyWithin(0, d);
+          for (let i = 0; i < d; i++) samples[SAMPLE_LEN - d + i] = presetSpeed((lastSample + 1 + i) / SAMPLE_HZ);
+          lastSample = end;
+        }
+      }
+      rateEl.textContent = samples[SAMPLE_LEN - 1].toFixed(1);
+      const stride = cols + 1, phase = clock * SAMPLE_HZ - lastSample, invZ = rows / (Z_FAR - Z_NEAR);
+      for (let i = 0; i <= cols; i++) {
+        const u = colU[i], uc = u < 0 ? 0 : u > 1 ? 1 : u;
+        const ix = Math.min(SAMPLE_LEN - 1, Math.max(0, SAMPLE_LEN - 302 + uc * 300 + phase)), i0 = ix | 0;
+        const spd = samples[i0] + ((samples[i0 + 1] ?? samples[i0]) - samples[i0]) * (ix - i0);
+        const ocean = hovered && mode === "idle" ? 0.032 + 0.022 * Math.sin(u * 4.8 + clock * 0.44) + 0.012 * Math.cos(u * 7.6 - clock * 0.33) : 0;
+        const a = Math.max(spd / 56, ocean);
+        const tw = u * 11 + clock * 0.49, cr = 0.48 + 0.18 * Math.sin(tw) + 0.075 * Math.sin(u * 19 - clock * 0.33);
+        colSpd[i] = spd;
+        colCrestRow[i] = Math.min(rows - 2, Math.max(2, Math.round((Z_FAR - cr) * invZ)));
+        for (let r = 0; r <= rows; r++) {
+          const z = Z_FAR - ((Z_FAR - Z_NEAR) * r) / rows, dz = z - cr, warp = dz * (1 + 0.34 * Math.sin(5 * z + tw));
+          const prof = 0.14 + 0.86 * Math.exp(-warp * warp * (8 + 4 * Math.cos(tw)));
+          const rip = (mode === "idle" ? (hovered ? 0.25 : 0) : 1) * (0.036 * Math.sin(8 * u + 2.4 * z + clock * 0.33) * Math.cos(3 * z - 4 * u) + 0.02 * Math.sin(15 * u - 3.1 * z + clock * 0.21));
+          const idx = r * stride + i;
+          px[idx] = w * (0.02 + 0.96 * u + 0.14 * (z - 0.5) + 0.022 * a * Math.sin(6 * z + tw));
+          py[idx] = h * (0.94 + 0.14 * u - 0.37 * z - 0.74 * a * prof + rip);
+        }
+      }
+      ctx.clearRect(0, 0, w, h); ctx.lineJoin = "round"; ctx.lineCap = "round";
+      const fRow = (r) => {
+        const b = r * stride; ctx.moveTo(px[b], py[b]);
+        for (let i = 1; i < cols; i++) ctx.quadraticCurveTo(px[b + i], py[b + i], (px[b + i] + px[b + i + 1]) * 0.5, (py[b + i] + py[b + i + 1]) * 0.5);
+        ctx.lineTo(px[b + cols], py[b + cols]);
+      };
+      const bRow = (r) => {
+        const b = r * stride; ctx.lineTo(px[b + cols], py[b + cols]);
+        for (let i = cols - 1; i > 0; i--) ctx.quadraticCurveTo(px[b + i], py[b + i], (px[b + i] + px[b + i - 1]) * 0.5, (py[b + i] + py[b + i - 1]) * 0.5);
+        ctx.lineTo(px[b], py[b]);
+      };
+      for (let r = 0; r <= rows; r++) {
+        const z = Z_FAR - ((Z_FAR - Z_NEAR) * r) / rows, mist = 0.14 + 0.86 * Math.exp(-0.72 * (z - 0.34) ** 2);
+        if (r > 0) {
+          ctx.beginPath(); fRow(r - 1); bRow(r); ctx.closePath(); ctx.fillStyle = rowFill[r]; ctx.fill();
+          ctx.beginPath();
+          for (let i = 0; i <= cols; i += 2) {
+            const p0 = (r - 1) * stride + i, p1 = r * stride + i;
+            ctx.moveTo(px[p0], py[p0]); ctx.lineTo(px[p1], py[p1]);
+          }
+          ctx.globalAlpha = 0.24 * mist; ctx.strokeStyle = wireGrad; ctx.lineWidth = 0.8; ctx.stroke(); ctx.globalAlpha = 1;
+        }
+        ctx.beginPath(); fRow(r); ctx.strokeStyle = wireGrad; ctx.globalAlpha = 0.84 * mist; ctx.lineWidth = 0.95; ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = veilGrad; ctx.fillRect(0, 0, w, h * 0.4);
+      let sR = -1, sC = -1, real = true;
+      if (ptr.active) {
+        let b2 = 576;
+        for (let i = 0; i <= cols; i++) {
+          const r = colCrestRow[i], idx = r * stride + i, d2 = (px[idx] - ptr.x) ** 2 + (py[idx] - ptr.y) ** 2;
+          if (d2 < b2) { b2 = d2; sR = r; sC = i; }
+        }
+        if (sC < 0) {
+          let dBest = 4096;
+          for (let i = 0; i <= cols; i++) for (let r = 3; r < rows; r++) {
+            const idx = r * stride + i, d2 = (px[idx] - ptr.x) ** 2 + (py[idx] - ptr.y) ** 2;
+            if (d2 < dBest) { dBest = d2; sR = r; sC = i; real = r === colCrestRow[i]; }
+          }
+        }
+      }
+      if (sR >= 0) {
+        const idx = sR * stride + sC, vx = px[idx], vy = py[idx], age = Math.max(0, (1 - Math.min(1, Math.max(0, colU[sC]))) * 60);
+        const spd = real ? colSpd[sC] : Math.max(0, colSpd[sC] - 1.5);
+        tipSpd.textContent = `${spd < 0.05 ? "0.0" : spd.toFixed(1)} Mbps`;
+        tipAge.textContent = age < 0.35 ? "Now" : `-${age.toFixed(1)}s`;
+        tipSrc.textContent = spd < 0.05 ? "Idle" : age < 0.35 ? "Live" : real ? "Real crest" : "Mesh est.";
+        tipDot.style.background = spd < 0.05 ? "#64748B" : age < 0.35 ? "#10B981" : real ? "#19A7CE" : "#818CF8";
+        tip.style.left = Math.min(w - 78, Math.max(78, vx)) + "px"; tip.style.top = Math.min(h - 10, Math.max(56, vy - 10)) + "px";
+        tip.classList.add("is-visible");
+      } else tip.classList.remove("is-visible");
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    c.onpointerenter = () => { hovered = true; };
+    c.onpointermove = (e) => { const r = card.getBoundingClientRect(); hovered = true; ptr = { active: true, x: e.clientX - r.left, y: e.clientY - r.top }; };
+    card.onpointerleave = () => { hovered = false; ptr.active = false; };
+    document.getElementById("pauseBtn").onclick = (e) => { paused = !paused; e.target.textContent = paused ? "Resume" : "Pause"; e.target.classList.toggle("is-active", paused); };
+    document.querySelectorAll("[data-mode]").forEach((b) => b.onclick = () => {
+      mode = b.dataset.mode; lastSample = -304;
+      document.querySelectorAll("[data-mode]").forEach((x) => x.classList.toggle("is-active", x === b));
+    });
+    document.querySelectorAll("[data-res]").forEach((b) => b.onclick = () => {
+      [rows, cols, dprCap] = DENSITIES[b.dataset.res]; resize();
+      document.querySelectorAll("[data-res]").forEach((x) => x.classList.toggle("is-active", x === b));
+    });
+  </script>
+</body>
+</html>

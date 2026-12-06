@@ -1,0 +1,10 @@
+node_modules/
+dist/
+target/
+outputs/
+releases/
+installer/assets/payload.zip
+*.log
+src-tauri/gen/
+
+src-tauri/windows/generated/

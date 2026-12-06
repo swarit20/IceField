@@ -1,0 +1,12 @@
+ALTER TABLE downloads ADD COLUMN expected_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE downloads ADD COLUMN auto_open INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE downloads ADD COLUMN reveal INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE downloads ADD COLUMN extract INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE downloads ADD COLUMN chime INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE downloads ADD COLUMN power TEXT NOT NULL DEFAULT 'none' CHECK(power IN ('none','close','sleep','shutdown'));
+ALTER TABLE leases ADD COLUMN worker INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE leases ADD COLUMN receiving INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE completion_queue(download_id INTEGER PRIMARY KEY REFERENCES downloads(id) ON DELETE CASCADE) STRICT;
+CREATE TRIGGER enqueue_completion AFTER UPDATE OF status ON downloads WHEN NEW.status='completed' AND OLD.status<>'completed' BEGIN
+ INSERT OR IGNORE INTO completion_queue VALUES(NEW.id);
+END;

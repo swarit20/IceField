@@ -1,0 +1,53 @@
+[package]
+name = "signalfield"
+version = "1.0.0"
+edition = "2021"
+build = "build.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+bytes = "1"
+http = "1"
+time = { version = "0.3", features = ["parsing"] }
+hyper-util = { version="0.1", features= ["client-legacy", "client-proxy-system", "http1", "tokio"] }
+hyper-rustls = { version="0.27", default-features=false, features= ["http1", "webpki-tokio", "ring", "tls12"] }
+tower-service = "0.3"
+futures-util = {version="0.3",default-features=false}
+tokio-util = {version="0.7",features= ["io"] }
+swiftfetch-native-host = { path = "../native-host" }
+sha2 = "0.10"
+md-5 = "0.10"
+anyhow = "1"
+base64 = "0.22"
+percent-encoding = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+serde_json = "1"
+regex = "1"
+tauri = { version = "2", features = ["tray-icon", "macos-private-api", "devtools"] }
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
+semver = { version = "1", features = ["serde"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["fs", "sync", "time", "rt-multi-thread", "process", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2", "cookies"] }
+sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }

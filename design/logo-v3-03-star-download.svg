@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="g3" x1="34" y1="24" x2="218" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0c546d"/>
+      <stop offset="56%" stop-color="#1e94b0"/>
+      <stop offset="100%" stop-color="#44d8b5"/>
+    </linearGradient>
+    <mask id="m3">
+      <rect width="256" height="256" fill="#fff"/>
+      <!-- Bolder centered downward arrow cutout for 16px taskbar legibility -->
+      <path d="M 128 84 L 128 156" stroke="#000" stroke-width="22" stroke-linecap="round"/>
+      <path d="M 94 128 L 128 164 L 162 128" stroke="#000" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </mask>
+  </defs>
+  <!-- 3. Star Compass Download: Gemini-style 4-point concave star elongated downward like a download beacon -->
+  <path mask="url(#m3)" fill="url(#g3)" d="M 128 20 C 145 84 174 106 236 122 C 174 138 147 166 128 240 C 109 166 82 138 20 122 C 82 106 111 84 128 20 Z"/>
+</svg>

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="c2Wave" x1="128" y1="84" x2="128" y2="226" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#093848"/>
+      <stop offset="46%" stop-color="#1b849e"/>
+      <stop offset="82%" stop-color="#5cd0e1"/>
+      <stop offset="100%" stop-color="#aef7ff"/>
+    </linearGradient>
+    <linearGradient id="c2Arc" x1="68" y1="24" x2="188" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#dcff9e"/>
+      <stop offset="52%" stop-color="#5cd7a9"/>
+      <stop offset="100%" stop-color="#30b6d6"/>
+    </linearGradient>
+    <linearGradient id="c2Glow" x1="128" y1="82" x2="128" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.54"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="c2Clip">
+      <path d="M22 178 C20 156 36 124 70 116 C100 109 114 146 142 136 C168 126 178 78 208 82 C230 85 238 118 234 156 C230 192 204 218 160 222 C110 226 48 220 28 202 C23 196 22 188 22 178 Z"/>
+    </clipPath>
+    <filter id="c2Shadow" x="-40" y="-40" width="336" height="336" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#09384a" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#c2Shadow)">
+    <!-- Bolder detached Aero Signal Arcs overhead so silhouette holds crisp at 18px -->
+    <path d="M54 78 C82 52 126 48 160 66" stroke="url(#c2Arc)" stroke-width="13" stroke-linecap="round"/>
+    <path d="M58 76 C84 52 126 48 156 64" stroke="#ffffff" stroke-opacity="0.68" stroke-width="3.2" stroke-linecap="round"/>
+
+    <path d="M82 40 C108 24 142 23 168 37" stroke="url(#c2Arc)" stroke-opacity="0.92" stroke-width="10.5" stroke-linecap="round"/>
+    <path d="M86 38 C110 24 140 24 164 35" stroke="#ffffff" stroke-opacity="0.72" stroke-width="2.6" stroke-linecap="round"/>
+
+    <!-- Floating glowing signal pulse node -->
+    <circle cx="186" cy="49" r="10" fill="#a8f798" stroke="#ffffff" stroke-width="2.4"/>
+
+    <!-- Freeform Sculpted Topographic Ocean Crest Silhouette -->
+    <path d="M22 178 C20 156 36 124 70 116 C100 109 114 146 142 136 C168 126 178 78 208 82 C230 85 238 118 234 156 C230 192 204 218 160 222 C110 226 48 220 28 202 C23 196 22 188 22 178 Z" fill="url(#c2Wave)"/>
+
+    <g clip-path="url(#c2Clip)">
+      <path d="M16 144 C56 126 98 166 144 152 C178 142 194 98 238 106" stroke="#ecffff" stroke-opacity="0.88" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M16 168 C62 150 102 188 148 174 C182 162 200 124 240 132" stroke="#d8fcff" stroke-opacity="0.84" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M18 192 C66 176 108 206 154 196 C188 186 206 156 242 160" stroke="#ffffff" stroke-opacity="0.88" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M22 178 C20 156 36 124 70 116 C100 109 114 146 142 136 C168 126 178 78 208 82 C222 84 230 98 234 122 C192 112 162 158 116 164 C68 170 42 154 22 178 Z" fill="url(#c2Glow)"/>
+    </g>
+
+    <path d="M22 178 C20 156 36 124 70 116 C100 109 114 146 142 136 C168 126 178 78 208 82 C230 85 238 118 234 156 C230 192 204 218 160 222 C110 226 48 220 28 202 C23 196 22 188 22 178 Z" stroke="#e4fbff" stroke-opacity="0.88" stroke-width="2.2"/>
+  </g>
+</svg>

@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SignalField — 3D Mesh Animation &amp; Dimension Lab</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --sans: "Segoe UI Variable", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+    --ink: #0f2933;
+    --muted: #4b6b78;
+    --panel-bg: rgba(246, 252, 254, 0.94);
+    --line: rgba(128, 186, 208, 0.38);
+  }
+  html, body {
+    margin: 0;
+    min-height: 100vh;
+    font: 13px/1.45 var(--sans);
+    color: var(--ink);
+    background:
+      radial-gradient(ellipse at 92% 94%, rgba(162, 222, 110, 0.36) 0%, rgba(190, 236, 158, 0.14) 44%, transparent 68%),
+      radial-gradient(ellipse at 10% 8%, rgba(154, 222, 248, 0.38) 0%, transparent 56%),
+      linear-gradient(155deg, #e2f3fa 0%, #f3fafc 52%, #e8f6ee 100%);
+  }
+  .page {
+    max-width: 1460px;
+    margin: 0 auto;
+    padding: 16px 20px 30px;
+    display: grid;
+    gap: 14px;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-badge {
+    width: 30px; height: 30px; border-radius: 10px;
+    display: grid; place-items: center;
+    color: #fff; font-weight: 800; font-size: 13px;
+    background: linear-gradient(150deg, #56d4df 0%, #1698b6 54%, #106d88 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.6), 0 3px 10px rgba(14, 96, 120, 0.25);
+  }
+  .brand h1 { margin: 0; font-size: 16px; letter-spacing: -0.25px; color: #0c2f3c; }
+  .brand small { display: block; font-size: 11px; color: var(--muted); }
+  .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .fps-chip {
+    font: 600 11px var(--mono);
+    color: #12485a;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.78);
+    border: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Aero Pills */
+  .pill-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 5.5px 11px; border-radius: 999px;
+    font: 600 11.5px var(--sans); color: #144356; cursor: pointer;
+    border: 1px solid rgba(124, 184, 206, 0.45);
+    background: linear-gradient(180deg, rgba(255,255,255,0.97) 0%, rgba(230,247,253,0.88) 49%, rgba(206,238,249,0.78) 52%, rgba(236,250,255,0.92) 100%);
+    box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.95), 0 2px 6px rgba(14, 78, 102, 0.08);
+    transition: transform 160ms cubic-bezier(.34,1.56,.64,1), border-color 140ms ease, background 140ms ease;
+    user-select: none;
+  }
+  .pill-btn:hover { transform: translateY(-0.5px); border-color: rgba(20, 152, 188, 0.68); }
+  .pill-btn:active { transform: scale(0.96); }
+  .pill-btn:disabled { opacity: 0.45; cursor: default; transform: none; }
+  .pill-btn.is-primary {
+    color: #fff; border-color: #126988;
+    background: linear-gradient(180deg, #32b2d4 0%, #1589ad 52%, #117191 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 3px 10px rgba(14, 92, 118, 0.24);
+  }
+  .pill-btn.is-active {
+    color: #09455a; border-color: rgba(20, 158, 194, 0.78);
+    background: linear-gradient(180deg, #e4f9ff 0%, #baeafa 49%, #94dcf4 52%, #cbf1fc 100%);
+  }
+  .pill-btn.is-danger {
+    color: #7c2320; border-color: rgba(212, 102, 98, 0.55);
+    background: linear-gradient(180deg, #fff6f5 0%, #fde2de 49%, #f8cbc5 52%, #feeae6 100%);
+  }
+
+  /* Workspace Grid */
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 372px;
+    gap: 16px;
+    align-items: start;
+  }
+  .workspace.drawer-collapsed { grid-template-columns: minmax(0, 1fr); }
+  .workspace.drawer-collapsed .drawer { display: none; }
+
+  /* Preview Stage Frame */
+  .stage-shell {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 16px; border-radius: 22px;
+    background: rgba(255, 255, 255, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 12px 32px rgba(12, 68, 88, 0.08);
+    overflow-x: auto;
+  }
+  .telemetry-card {
+    position: relative;
+    border-radius: 20px;
+    overflow: hidden;
+    isolation: isolate;
+    background: linear-gradient(180deg, #8ecdd8 0%, #4da8ba 34%, #2088a0 72%, #14748c 100%);
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.78), 0 14px 34px rgba(12, 74, 92, 0.18);
+    flex: none;
+  }
+  .telemetry-card canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  .hero-overlay {
+    position: absolute; top: 15px; left: 20px; z-index: 10; pointer-events: none;
+    text-shadow: 0 1px 10px rgba(6, 62, 78, 0.30);
+  }
+  .hero-overlay small {
+    display: block; font-size: 10px; font-weight: 700; letter-spacing: 0.9px;
+    text-transform: uppercase; color: rgba(238, 254, 255, 0.90);
+  }
+  .hero-overlay strong {
+    display: block; margin-top: 2px; font: 550 32px/1.05 var(--sans);
+    font-variant-numeric: tabular-nums; letter-spacing: -0.03em; color: #fff;
+  }
+  .hero-overlay em {
+    font-style: normal; font-size: 13px; font-weight: 600;
+    color: rgba(238, 254, 255, 0.88); margin-left: 3px;
+  }
+
+  /* Top-Right Controls inside Hero (includes relocated left-side Peak badge with 10s fade) */
+  .hero-top-right {
+    position: absolute; top: 14px; right: 16px; z-index: 15;
+    display: inline-flex; align-items: center; gap: 7px;
+  }
+  .glass-pill {
+    display: inline-flex; align-items: center; gap: 5px; height: 27px; padding: 0 11px;
+    border-radius: 999px; font: 600 11.5px var(--sans); color: #fff; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    background: linear-gradient(180deg, rgba(255,255,255,0.44) 0%, rgba(224,252,255,0.18) 50%, rgba(176,244,248,0.28) 100%);
+    box-shadow: 0 4px 12px rgba(6, 64, 82, 0.20), inset 0 1.5px 0 rgba(255,255,255,0.92);
+    text-shadow: 0 1px 2px rgba(8, 56, 70, 0.28);
+    transition: transform 150ms ease, opacity 500ms ease;
+    user-select: none;
+  }
+  .glass-pill:active { transform: scale(0.95); }
+  .peak-pill {
+    font: 600 11px var(--mono); font-variant-numeric: tabular-nums;
+    background: linear-gradient(180deg, rgba(255,255,255,0.36) 0%, rgba(210,248,252,0.16) 50%, rgba(164,236,244,0.24) 100%);
+    border-color: rgba(255, 255, 255, 0.72);
+    pointer-events: none;
+    transition: opacity 500ms ease, transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .peak-pill.is-visible { opacity: 1; transform: translateY(0) scale(1); }
+  .peak-pill.is-faded { opacity: 0; transform: translateY(-2px) scale(0.96); }
+  .peak-k {
+    font-family: var(--sans); font-size: 10px; letter-spacing: 0.04em;
+    text-transform: uppercase; color: rgba(232, 254, 255, 0.86);
+  }
+  .ping-dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 6px rgba(52,211,153,0.85); }
+
+  /* Hover Tooltip */
+  .vertex-tip {
+    position: absolute; z-index: 25; transform: translate(-50%, -100%);
+    padding: 6px 10px; border-radius: 10px;
+    background: rgba(11, 48, 60, 0.88); border: 1px solid rgba(190, 248, 255, 0.36);
+    color: #fff; font: 600 11px var(--mono); pointer-events: none;
+    opacity: 0; transition: opacity 120ms ease; white-space: nowrap;
+  }
+  .vertex-tip.is-visible { opacity: 1; }
+  .vtip-meta { display: flex; align-items: center; gap: 5px; font: 500 10px var(--sans); color: rgba(220, 248, 255, 0.85); margin-top: 2px; }
+  .vtip-dot { width: 6px; height: 6px; border-radius: 50%; background: #19A7CE; }
+
+  .stage-caption {
+    width: 100%; display: flex; justify-content: space-between;
+    font-size: 11px; color: var(--muted); padding: 0 4px; gap: 8px; flex-wrap: wrap;
+  }
+
+  /* Collapsible Liquid Glass Control Drawer */
+  .drawer {
+    background: var(--panel-bg);
+    border: 1px solid rgba(196, 224, 236, 0.9);
+    border-radius: 18px;
+    padding: 14px;
+    box-shadow: inset 0 1px 0 #fff, 0 10px 28px rgba(12, 68, 88, 0.10);
+    display: grid;
+    gap: 11px;
+    max-height: calc(100vh - 82px);
+    overflow-y: auto;
+  }
+  .drawer section { display: grid; gap: 7px; padding-top: 9px; border-top: 1px solid #dcebef; }
+  .drawer section:first-child { padding-top: 0; border-top: 0; }
+  .sec-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #0e4a5e;
+  }
+  .preset-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+  .preset-grid .pill-btn { padding: 4px 8.5px; font-size: 11px; }
+  .control-row { display: grid; gap: 2.5px; }
+  .control-row label { display: flex; justify-content: space-between; font-size: 11.5px; color: #1c4a5c; }
+  .control-row b { font: 600 11px var(--mono); color: #0b465b; font-variant-numeric: tabular-nums; }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border-radius: 999px;
+    background: linear-gradient(180deg, #c6d7e0, #dce8ee);
+    border: 1px solid rgba(14, 74, 92, 0.16); cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fff, #def2fa);
+    border: 1px solid rgba(14, 116, 144, 0.45);
+    box-shadow: 0 2px 4px rgba(14, 74, 92, 0.25);
+  }
+  .drawer-footer {
+    display: grid; grid-template-columns: 1fr auto; gap: 6px;
+    padding-top: 8px; border-top: 1px solid #dcebef;
+  }
+  .copy-toast { font-size: 11px; font-weight: 600; color: #116b46; min-height: 16px; }
+  @media (max-width: 1040px) {
+    .workspace { grid-template-columns: 1fr; }
+    .drawer { max-height: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">SF</div>
+      <div>
+        <h1>SignalField — 3D Mesh Animation &amp; Dimension Lab</h1>
+        <small>Unified Surface Grid · Per-Row Painter Occlusion · 2D Spatial Smoothing &amp; Spring Damping</small>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="fps-chip" id="fpsChip">60 FPS · 56×96</span>
+      <button type="button" class="pill-btn" id="pauseBtn">Pause</button>
+      <button type="button" class="pill-btn" id="stepBtn" disabled>Step Frame</button>
+      <button type="button" class="pill-btn" id="toggleDrawerBtn">Hide Controls</button>
+    </div>
+  </header>
+
+  <div class="workspace" id="workspace">
+    <div class="stage-shell">
+      <div class="telemetry-card" id="telemetryCard" style="width: 100%; height: 260px;">
+        <canvas id="meshCanvas"></canvas>
+
+        <div class="hero-overlay">
+          <small>Aggregate Bandwidth</small>
+          <strong><span id="liveRateVal">0.0</span><em id="liveRateUnit">MB/s</em></strong>
+        </div>
+
+        <div class="hero-top-right">
+          <div class="glass-pill peak-pill is-faded" id="peakPill" title="Peak throughput (auto-fades after 10s)">
+            <span class="peak-k">Peak</span>
+            <span id="peakVal">0.0 MB/s</span>
+          </div>
+          <button type="button" class="glass-pill" id="heroSpeedTestBtn">Test Speed</button>
+          <span class="glass-pill" style="cursor: default;"><i class="ping-dot"></i>22 ms</span>
+        </div>
+
+        <div class="vertex-tip" id="vertexTip">
+          <div><span id="tipSpeed">0.0 MB/s</span> &middot; <span id="tipAge">Now</span></div>
+          <div class="vtip-meta"><span class="vtip-dot" id="tipDot"></span><span id="tipSource">Real crest</span></div>
+        </div>
+      </div>
+
+      <div class="stage-caption">
+        <span id="scenarioCaption">Scenario: Idle Breeze · Hover mesh to inspect vertices</span>
+        <span id="dimCaption">Canvas: 100% × 260px</span>
+      </div>
+    </div>
+
+    <aside class="drawer" id="labDrawer">
+      <!-- 1. Fake Speed & Jitter Experiments -->
+      <section>
+        <div class="sec-head">
+          <span>1. Speed &amp; Jitter Lab</span>
+          <label style="display:flex;align-items:center;gap:5px;font-weight:600;text-transform:none;letter-spacing:0;">
+            <input type="checkbox" id="autoPilotChk" /> Auto-Pilot
+          </label>
+        </div>
+
+        <div class="control-row">
+          <label><span>Throughput Simulator</span><b id="simSpeedLbl">0 MB/s</b></label>
+          <input type="range" id="simSpeed" min="0" max="500" step="1" value="0" />
+        </div>
+
+        <div class="preset-grid" id="scenarioPresets">
+          <button type="button" class="pill-btn is-active" data-scenario="idle">Idle Breeze</button>
+          <button type="button" class="pill-btn" data-scenario="steady100">Steady 100 MB/s</button>
+          <button type="button" class="pill-btn" data-scenario="gigabit430">Gigabit Burst (430)</button>
+          <button type="button" class="pill-btn" data-scenario="jitter">Jittery Wi-Fi / Stall</button>
+          <button type="button" class="pill-btn is-danger" data-scenario="violent">Violent Continuous Jitter</button>
+          <button type="button" class="pill-btn" data-scenario="ramp">Ramp-Up &amp; Cooldown</button>
+        </div>
+
+        <div class="preset-grid">
+          <button type="button" class="pill-btn" id="btnSpike">Trigger Speed Spike</button>
+          <button type="button" class="pill-btn" id="btnStall">Simulate TCP Stall</button>
+          <button type="button" class="pill-btn is-primary" id="btnFakeTest">Fake 10s Speed Test</button>
+        </div>
+      </section>
+
+      <!-- 2. Wave Physics & Anti-Artifact Tuning -->
+      <section>
+        <div class="sec-head"><span>2. Wave Physics &amp; Anti-Artifact</span></div>
+
+        <div class="control-row">
+          <label><span>Wave Amplitude</span><b id="ampLbl">0.70</b></label>
+          <input type="range" id="waveAmp" min="0.20" max="1.20" step="0.01" value="0.70" />
+        </div>
+        <div class="control-row">
+          <label><span>Flow Speed</span><b id="flowLbl">1.00×</b></label>
+          <input type="range" id="flowSpeed" min="0.25" max="2.50" step="0.05" value="1.00" />
+        </div>
+        <div class="control-row">
+          <label><span>Input Damping / Spring Smoothness</span><b id="dampLbl">0.68</b></label>
+          <input type="range" id="inputDamping" min="0.10" max="1.00" step="0.02" value="0.68" />
+        </div>
+        <div class="control-row">
+          <label><span>Spatial Blur Passes (2D X+Z)</span><b id="blurLbl">3 passes</b></label>
+          <input type="range" id="spatialBlur" min="0" max="4" step="1" value="3" />
+        </div>
+        <div class="control-row">
+          <label><span>Max Slope Clamp (Anti-Finger)</span><b id="slopeLbl">0.055</b></label>
+          <input type="range" id="maxSlope" min="0.015" max="0.200" step="0.005" value="0.055" />
+        </div>
+        <div class="control-row">
+          <label><span>Leading-Edge Taper</span><b id="taperLbl">0.20</b></label>
+          <input type="range" id="edgeTaper" min="0.00" max="0.45" step="0.01" value="0.20" />
+        </div>
+        <div class="control-row">
+          <label><span>Harmonic Ripple</span><b id="rippleLbl">0.85×</b></label>
+          <input type="range" id="harmonicRipple" min="0.00" max="2.00" step="0.05" value="0.85" />
+        </div>
+        <div class="control-row">
+          <label><span>Row Count / Mesh Density</span><b id="densityLbl">56 × 96</b></label>
+          <input type="range" id="rowCount" min="24" max="76" step="2" value="56" />
+        </div>
+        <div class="control-row">
+          <label><span>Cross-Rib Opacity</span><b id="ribOpLbl">0.24</b></label>
+          <input type="range" id="ribOpacity" min="0.00" max="0.60" step="0.02" value="0.24" />
+        </div>
+      </section>
+
+      <!-- 3. Variable Mesh Dimensions & Framing -->
+      <section>
+        <div class="sec-head">
+          <span>3. Dimensions &amp; Framing</span>
+          <label style="display:flex;align-items:center;gap:4px;font-weight:600;text-transform:none;letter-spacing:0;">
+            <input type="checkbox" id="fullWidthChk" checked /> 100% Width
+          </label>
+        </div>
+
+        <div class="control-row">
+          <label><span>Canvas Width</span><b id="widthLbl">100%</b></label>
+          <input type="range" id="canvasWidth" min="480" max="1320" step="10" value="960" disabled />
+        </div>
+        <div class="control-row">
+          <label><span>Canvas Height</span><b id="heightLbl">260 px</b></label>
+          <input type="range" id="canvasHeight" min="150" max="480" step="5" value="260" />
+        </div>
+        <div class="control-row">
+          <label><span>Mesh X-Span</span><b id="xSpanLbl">1.76</b></label>
+          <input type="range" id="xSpan" min="1.10" max="2.40" step="0.02" value="1.76" />
+        </div>
+        <div class="control-row">
+          <label><span>Depth Z-Spread</span><b id="zSpreadLbl">3.90</b></label>
+          <input type="range" id="zSpread" min="2.20" max="5.40" step="0.05" value="3.90" />
+        </div>
+        <div class="control-row">
+          <label><span>Oblique Perspective Angle</span><b id="obliqueLbl">0.14</b></label>
+          <input type="range" id="obliqueAngle" min="0.02" max="0.30" step="0.01" value="0.14" />
+        </div>
+        <div class="control-row">
+          <label><span>Vertical Offset</span><b id="vOffsetLbl">0.94</b></label>
+          <input type="range" id="verticalOffset" min="0.72" max="1.14" step="0.01" value="0.94" />
+        </div>
+      </section>
+
+      <div class="drawer-footer">
+        <button type="button" class="pill-btn is-primary" id="copyConfigBtn">Copy Current Preset Config</button>
+        <button type="button" class="pill-btn" id="resetBtn">Reset Defaults</button>
+      </div>
+      <div class="copy-toast" id="copyToast" role="status"></div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const smoothstep = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0 || 1e-6), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  const SAMPLE_LEN = 303;
+  const VISIBLE_SPREAD = 300;
+  const SAMPLE_HZ = 5;
+  const WINDOW_SECONDS = VISIBLE_SPREAD / SAMPLE_HZ;
+
+  const DEFAULTS = {
+    waveAmp: 0.70,
+    flowSpeed: 1.00,
+    inputDamping: 0.68,
+    spatialBlur: 3,
+    maxSlope: 0.055,
+    edgeTaper: 0.20,
+    harmonicRipple: 0.85,
+    rowCount: 56,
+    ribOpacity: 0.24,
+    fullWidth: true,
+    canvasWidth: 960,
+    canvasHeight: 260,
+    xSpan: 1.76,
+    zSpread: 3.90,
+    obliqueAngle: 0.14,
+    verticalOffset: 0.94,
+  };
+  const cfg = { ...DEFAULTS };
+
+  // Pre-allocated typed buffers (zero per-frame heap allocations)
+  const MAX_ROWS = 80;
+  const MAX_COLS = 140;
+  const MAX_STRIDE = MAX_COLS + 1;
+  const MAX_VERTS = (MAX_ROWS + 1) * MAX_STRIDE;
+
+  const pool = {
+    heightA: new Float32Array(MAX_VERTS),
+    heightB: new Float32Array(MAX_VERTS),
+    projX: new Float32Array(MAX_VERTS),
+    projY: new Float32Array(MAX_VERTS),
+    surfX: new Float32Array(MAX_VERTS),
+    surfY: new Float32Array(MAX_VERTS),
+    colU: new Float32Array(MAX_STRIDE),
+    colSpeed: new Float32Array(MAX_STRIDE),
+    colA: new Float32Array(MAX_STRIDE),
+    colCrest: new Float32Array(MAX_STRIDE),
+    colCosTwist: new Float32Array(MAX_STRIDE),
+    colCrestRow: new Int16Array(MAX_STRIDE),
+    colBaseX: new Float32Array(MAX_STRIDE),
+    colBaseY: new Float32Array(MAX_STRIDE),
+    colSinTwist: new Float32Array(MAX_STRIDE),
+    colCosTwistRaw: new Float32Array(MAX_STRIDE),
+    colSin8u: new Float32Array(MAX_STRIDE),
+    colCos8u: new Float32Array(MAX_STRIDE),
+    colSin4u: new Float32Array(MAX_STRIDE),
+    colCos4u: new Float32Array(MAX_STRIDE),
+    colSin15u: new Float32Array(MAX_STRIDE),
+    colCos15u: new Float32Array(MAX_STRIDE),
+    rowZ: new Float32Array(MAX_ROWS + 1),
+    rowMist: new Float32Array(MAX_ROWS + 1),
+    rowShiftX: new Float32Array(MAX_ROWS + 1),
+    rowShiftY: new Float32Array(MAX_ROWS + 1),
+    rowSin5z: new Float32Array(MAX_ROWS + 1),
+    rowCos5z: new Float32Array(MAX_ROWS + 1),
+    rowSin6z: new Float32Array(MAX_ROWS + 1),
+    rowCos6z: new Float32Array(MAX_ROWS + 1),
+    rowSin24z: new Float32Array(MAX_ROWS + 1),
+    rowCos24z: new Float32Array(MAX_ROWS + 1),
+    rowSin3z: new Float32Array(MAX_ROWS + 1),
+    rowCos3z: new Float32Array(MAX_ROWS + 1),
+    rowSin31z: new Float32Array(MAX_ROWS + 1),
+    rowCos31z: new Float32Array(MAX_ROWS + 1),
+    rowFillAero: new Array(MAX_ROWS + 1).fill("rgb(34,140,156)"),
+    samples: new Float32Array(SAMPLE_LEN),
+    smoothTmp: new Float32Array(SAMPLE_LEN),
+    smoothedSamples: new Float32Array(SAMPLE_LEN),
+  };
+
+  // Simulation & playback state
+  let scenario = "idle";
+  let manualMBps = 0;
+  let autoPilot = false;
+  let paused = false;
+  let stepOnce = false;
+  let spikeUntil = 0;
+  let stallUntil = 0;
+  let speedTestEnd = 0;
+  let speedTestStart = 0;
+  let scenarioStart = performance.now();
+
+  // Violent continuous jitter generator (rapid random spikes every 50-150 ms)
+  let violentTarget = 0;
+  let violentNextSwitch = 0;
+
+  // Critically damped spring + asymmetric slew-rate limiter state
+  let springVal = 0;
+  let springVel = 0;
+
+  // Peak pill with 10s auto-fade
+  let sessionPeakMBps = 0;
+  let peakFadeTimer = 0;
+  const peakPill = $("peakPill");
+  const peakVal = $("peakVal");
+  function recordPeak(mbps) {
+    if (mbps > sessionPeakMBps + 0.15 && mbps >= 0.5) {
+      sessionPeakMBps = mbps;
+      peakVal.textContent = `${sessionPeakMBps.toFixed(1)} MB/s`;
+      showPeakWithAutoFade();
+    } else if (speedTestEnd > performance.now() && sessionPeakMBps >= 0.5) {
+      clearTimeout(peakFadeTimer);
+      peakPill.classList.add("is-visible");
+      peakPill.classList.remove("is-faded");
+    }
+  }
+  function showPeakWithAutoFade() {
+    peakPill.classList.add("is-visible");
+    peakPill.classList.remove("is-faded");
+    clearTimeout(peakFadeTimer);
+    peakFadeTimer = setTimeout(() => {
+      if (speedTestEnd <= performance.now()) {
+        peakPill.classList.remove("is-visible");
+        peakPill.classList.add("is-faded");
+      }
+    }, 10000);
+  }
+
+  function filterSamples() {
+    const s = pool.samples;
+    const tmp = pool.smoothTmp;
+    const out = pool.smoothedSamples;
+    const step = (src, dst) => {
+      dst[0] = src[0] * 0.75 + src[1] * 0.25;
+      for (let i = 1; i < SAMPLE_LEN - 1; i++) {
+        dst[i] = src[i - 1] * 0.25 + src[i] * 0.50 + src[i + 1] * 0.25;
+      }
+      dst[SAMPLE_LEN - 1] = src[SAMPLE_LEN - 2] * 0.25 + src[SAMPLE_LEN - 1] * 0.75;
+    };
+    // 4-pass 1D binomial pre-filter before 2D spatial smoothing
+    step(s, tmp);
+    step(tmp, out);
+    step(out, tmp);
+    step(tmp, out);
+  }
+
+  const canvas = $("meshCanvas");
+  const card = $("telemetryCard");
+  const ctx = canvas.getContext("2d", { alpha: true, desynchronized: true });
+  let cachedKey = "";
+  let wireGrad = null;
+  let horizonVeilGrad = null;
+  let hovered = false;
+  let pointer = { active: false, x: 0, y: 0 };
+
+  function getCols(rows) {
+    return Math.min(MAX_COLS, Math.max(40, Math.round(rows * 1.714)));
+  }
+
+  function rebuildStaticTables(w, h, rCount, cCount) {
+    const uMin = 0.5 - cfg.xSpan * 0.5;
+    const uMax = 0.5 + cfg.xSpan * 0.5;
+    const zNear = -1.25;
+    const zFar = zNear + cfg.zSpread;
+    const obl = cfg.obliqueAngle;
+
+    for (let c = 0; c <= cCount; c++) {
+      const u = uMin + (c / cCount) * (uMax - uMin);
+      pool.colU[c] = u;
+      pool.colBaseX[c] = w * (0.02 + 0.96 * u);
+      pool.colBaseY[c] = h * (cfg.verticalOffset + obl * u);
+    }
+
+    for (let r = 0; r <= rCount; r++) {
+      const rf = r / rCount;
+      const z = zFar - cfg.zSpread * rf;
+      pool.rowZ[r] = z;
+      const zm = z - 0.34;
+      pool.rowMist[r] = 0.14 + 0.86 * Math.exp(-0.72 * zm * zm);
+      pool.rowShiftX[r] = w * obl * (z - 0.5);
+      pool.rowShiftY[r] = h * (-0.37 * z);
+      pool.rowSin5z[r] = Math.sin(5 * z);
+      pool.rowCos5z[r] = Math.cos(5 * z);
+      pool.rowSin6z[r] = Math.sin(6 * z);
+      pool.rowCos6z[r] = Math.cos(6 * z);
+      pool.rowSin24z[r] = Math.sin(2.4 * z);
+      pool.rowCos24z[r] = Math.cos(2.4 * z);
+      pool.rowSin3z[r] = Math.sin(3 * z);
+      pool.rowCos3z[r] = Math.cos(3 * z);
+      pool.rowSin31z[r] = Math.sin(3.1 * z);
+      pool.rowCos31z[r] = Math.cos(3.1 * z);
+
+      // 100% opaque Y2K Aero ocean-teal ridge fill
+      const fr = Math.round(52 - 36 * rf);
+      const fg = Math.round(142 + (rf > 0.58 ? (rf - 0.58) * 52 : -4 * rf));
+      const fb = Math.round(158 + (rf > 0.58 ? (rf - 0.58) * 32 : -2 * rf));
+      pool.rowFillAero[r] = `rgb(${fr},${fg},${fb})`;
+    }
+
+    wireGrad = ctx.createLinearGradient(0, 0, w, 0);
+    wireGrad.addColorStop(0.0, "#dcfcff");
+    wireGrad.addColorStop(0.28, "#ffffff");
+    wireGrad.addColorStop(0.56, "#b8fff3");
+    wireGrad.addColorStop(0.82, "#8ef5ff");
+    wireGrad.addColorStop(1.0, "#eaffff");
+
+    horizonVeilGrad = ctx.createLinearGradient(0, 0, 0, h * 0.40);
+    horizonVeilGrad.addColorStop(0.0, "rgba(128, 202, 214, 0.96)");
+    horizonVeilGrad.addColorStop(0.36, "rgba(84, 178, 194, 0.72)");
+    horizonVeilGrad.addColorStop(0.74, "rgba(34, 144, 164, 0.20)");
+    horizonVeilGrad.addColorStop(1.0, "rgba(22, 134, 156, 0.0)");
+  }
+
+  function rawTargetMBps(now) {
+    if (now < stallUntil) return 0;
+    if (now < speedTestEnd) {
+      const p = clamp((now - speedTestStart) / 10000, 0, 1);
+      const ramp = Math.sin(Math.min(1, p * 2.4) * (Math.PI * 0.5));
+      const tail = p > 0.88 ? 1 - (p - 0.88) / 0.12 : 1;
+      return Math.max(0, 340 * ramp * tail * (0.90 + 0.14 * Math.sin(now / 260)));
+    }
+    if (now < spikeUntil) return 465 + 25 * Math.sin(now / 80);
+    if (autoPilot) {
+      const cyc = (now / 1000) % 24;
+      if (cyc < 5) return 0;
+      if (cyc < 11) return 110 + 25 * Math.sin(now / 420);
+      if (cyc < 17) return 380 + 55 * Math.sin(now / 280);
+      if (cyc < 20) return 22 + 16 * Math.sin(now / 180);
+      return 180 * (1 - (cyc - 20) / 4);
+    }
+    const elapsed = (now - scenarioStart) / 1000;
+    switch (scenario) {
+      case "steady100":
+        return 100 + 6 * Math.sin(elapsed * 1.6) + 3 * Math.cos(elapsed * 3.1);
+      case "gigabit430":
+        return 430 + 28 * Math.sin(elapsed * 2.1) + 14 * Math.cos(elapsed * 4.7);
+      case "jitter": {
+        const drop = Math.sin(elapsed * 0.85) < -0.58 ? 0.08 : 1;
+        return Math.max(0, (145 + 95 * Math.sin(elapsed * 2.9) + 45 * Math.cos(elapsed * 6.3)) * drop);
+      }
+      case "violent": {
+        if (now >= violentNextSwitch) {
+          violentNextSwitch = now + 50 + Math.random() * 100;
+          violentTarget = Math.random() < 0.35 ? Math.random() * 25 : 220 + Math.random() * 280;
+        }
+        return violentTarget;
+      }
+      case "ramp": {
+        const cyc = elapsed % 14;
+        if (cyc < 5) return (cyc / 5) * 320;
+        if (cyc < 9) return 320 + 22 * Math.sin(elapsed * 2.5);
+        return Math.max(0, 320 * (1 - (cyc - 9) / 5));
+      }
+      case "manual":
+        return manualMBps;
+      default:
+        return 0;
+    }
+  }
+
+  // Critically damped spring + asymmetric slew-rate limiter (smooth fast rise, controlled decay)
+  function stepConditionedInput(raw, dt) {
+    const damp = cfg.inputDamping; // 0.10 (snappy) .. 1.00 (silky smooth)
+    const omega = 12.0 - damp * 8.5; // natural frequency rad/s
+    const accel = (raw - springVal) * (omega * omega) - 2.0 * omega * springVel;
+    springVel += accel * dt;
+    let next = springVal + springVel * dt;
+
+    // Asymmetric slew-rate clamp (prevents 1-sample vertical cliffs on 0 -> 450 -> 0 spikes)
+    const maxRise = (180 + (1 - damp) * 420) * dt;
+    const maxFall = (120 + (1 - damp) * 280) * dt;
+    const delta = next - springVal;
+    if (delta > maxRise) {
+      next = springVal + maxRise;
+      springVel = Math.min(springVel, maxRise / dt);
+    } else if (delta < -maxFall) {
+      next = springVal - maxFall;
+      springVel = Math.max(springVel, -maxFall / dt);
+    }
+    springVal = Math.max(0, next);
+    if (springVal < 0.02 && raw < 0.02) { springVal = 0; springVel = 0; }
+    return springVal;
+  }
+
+  let waveClock = 68.0;
+  let lastSample = -SAMPLE_LEN - 2;
+  let idleRelief = 0;
+  let hoverMix = 0;
+  let yScaleMBps = 64;
+  let lastNow = performance.now();
+  let fpsCount = 0;
+  let fpsStamp = performance.now();
+
+  function advanceBuffer(tNow, flow, conditionedMBps) {
+    const end = Math.floor(tNow * SAMPLE_HZ);
+    if (lastSample < -SAMPLE_LEN) { lastSample = end; return; }
+    const delta = end - lastSample;
+    if (delta <= 0) return;
+    const safeDelta = Math.min(SAMPLE_LEN, delta);
+    pool.samples.copyWithin(0, safeDelta);
+    const base = flow ? conditionedMBps : 0;
+    for (let i = 0; i < safeDelta; i++) {
+      const idx = SAMPLE_LEN - safeDelta + i;
+      const tS = (lastSample + 1 + i) / SAMPLE_HZ;
+      pool.samples[idx] = base > 0.1 ? Math.max(0, base * (0.985 + 0.015 * Math.sin(tS * 2.1))) : base;
+    }
+    filterSamples();
+    lastSample = end;
+  }
+
+  function frame(now) {
+    if (paused && !stepOnce) {
+      lastNow = now;
+      requestAnimationFrame(frame);
+      return;
+    }
+    const dt = stepOnce ? 1 / 60 : Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+    stepOnce = false;
+    lastNow = now;
+
+    const rCount = cfg.rowCount;
+    const cCount = getCols(rCount);
+    const stride = cCount + 1;
+
+    const rect = card.getBoundingClientRect();
+    const w = Math.max(120, Math.round(rect.width));
+    const h = Math.max(100, Math.round(rect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const tw = Math.round(w * dpr);
+    const th = Math.round(h * dpr);
+    if (canvas.width !== tw || canvas.height !== th) {
+      canvas.width = tw;
+      canvas.height = th;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const key = `${w}|${h}|${rCount}|${cCount}|${cfg.xSpan}|${cfg.zSpread}|${cfg.obliqueAngle}|${cfg.verticalOffset}`;
+    if (key !== cachedKey) {
+      cachedKey = key;
+      rebuildStaticTables(w, h, rCount, cCount);
+    }
+
+    const rawMBps = rawTargetMBps(now);
+    const testingNow = now < speedTestEnd;
+    if (!testingNow && $("heroSpeedTestBtn").dataset.running === "1") {
+      $("heroSpeedTestBtn").dataset.running = "0";
+      $("heroSpeedTestBtn").textContent = "Test Speed";
+      showPeakWithAutoFade();
+    }
+
+    const conditionedMBps = stepConditionedInput(rawMBps, dt);
+    const wantFlow = conditionedMBps > 0.05 || rawMBps > 0.05 || testingNow;
+    const wantOcean = hovered || scenario === "idle";
+
+    if (wantFlow || idleRelief > 0.015 || wantOcean || hoverMix > 0.015) {
+      waveClock += dt * cfg.flowSpeed;
+    }
+    const tSec = waveClock;
+
+    if (conditionedMBps > 0.5) recordPeak(conditionedMBps);
+    $("liveRateVal").textContent = conditionedMBps < 0.05 ? "0.0" : conditionedMBps.toFixed(1);
+
+    advanceBuffer(tSec, wantFlow, conditionedMBps);
+
+    idleRelief += ((wantFlow ? 1 : 0) - idleRelief) * (1 - Math.exp(-dt * (wantFlow ? 5.0 : 3.2)));
+    hoverMix += ((wantOcean ? 1 : 0) - hoverMix) * (1 - Math.exp(-dt * (wantOcean ? 5.2 : 4.6)));
+
+    const sm = pool.smoothedSamples;
+    if (!wantFlow && idleRelief < 0.03) {
+      for (let i = 0; i < SAMPLE_LEN; i++) {
+        pool.samples[i] *= 0.86;
+        sm[i] *= 0.86;
+      }
+    }
+
+    let maxBuf = 0;
+    for (let i = 0; i < SAMPLE_LEN; i++) if (sm[i] > maxBuf) maxBuf = sm[i];
+    const desiredScale = Math.max(40, maxBuf * 1.18);
+    yScaleMBps += (desiredScale - yScaleMBps) * (1 - Math.exp(-dt * 3.6));
+
+    const zNear = -1.25;
+    const zFar = zNear + cfg.zSpread;
+    const invZSpan = rCount / cfg.zSpread;
+    const phase = tSec * SAMPLE_HZ - lastSample;
+    const t049 = tSec * 0.49;
+    const t033 = tSec * 0.33;
+    const t021 = tSec * 0.21;
+
+    // -------------------------------------------------------------------------
+    // PASS 1: 1D Column Precompute
+    // -------------------------------------------------------------------------
+    for (let c = 0; c <= cCount; c++) {
+      const u = pool.colU[c];
+      const uClamp = clamp(u, 0, 1);
+      const ix = clamp(SAMPLE_LEN - (VISIBLE_SPREAD + 2) + uClamp * VISIBLE_SPREAD + phase, 0, SAMPLE_LEN - 1);
+      const idx0 = ix | 0;
+      const idx1 = idx0 < SAMPLE_LEN - 1 ? idx0 + 1 : idx0;
+      const frac = ix - idx0;
+
+      const spd = Math.max(0, (sm[idx0] + (sm[idx1] - sm[idx0]) * frac) * idleRelief);
+      const taperW = Math.max(0.001, cfg.edgeTaper);
+      const entryTaper = cfg.edgeTaper <= 0.001
+        ? 1
+        : smoothstep(-0.04, -0.04 + taperW, u) * (1 - 0.18 * smoothstep(1.0 - taperW * 0.45, 1.38, u));
+      const activeNorm = Math.min(1.04, (spd / yScaleMBps) * entryTaper);
+      const oceanNorm = hoverMix * (0.032 + 0.022 * Math.sin(u * 4.8 + t049 * 0.9) + 0.012 * Math.cos(u * 7.6 - t033));
+      const a = Math.max(activeNorm, oceanNorm);
+
+      const twist = u * 11 + t049;
+      const sinTw = Math.sin(twist);
+      const cosTw = Math.cos(twist);
+      const crest = 0.48 + 0.18 * sinTw + 0.075 * Math.sin(u * 19 - t033);
+
+      pool.colSpeed[c] = spd;
+      pool.colA[c] = a;
+      pool.colCrest[c] = crest;
+      pool.colCosTwist[c] = 8 + 4 * cosTw;
+      pool.colSinTwist[c] = sinTw;
+      pool.colCosTwistRaw[c] = cosTw;
+      pool.colCrestRow[c] = clamp(Math.round((zFar - crest) * invZSpan), 2, rCount - 2);
+
+      const a8u = 8 * u + t033;
+      const a4u = 4 * u;
+      const a15u = 15 * u + t021;
+      pool.colSin8u[c] = Math.sin(a8u);
+      pool.colCos8u[c] = Math.cos(a8u);
+      pool.colSin4u[c] = Math.sin(a4u);
+      pool.colCos4u[c] = Math.cos(a4u);
+      pool.colSin15u[c] = Math.sin(a15u);
+      pool.colCos15u[c] = Math.cos(a15u);
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 2: Build Normalized 2D Wave Height Field H[r][c]
+    // -------------------------------------------------------------------------
+    const speedDrive = clamp(Math.max(maxBuf, conditionedMBps) / 12, 0, 1) * idleRelief;
+    const rippleScale = Math.max(0.25 * hoverMix, speedDrive) * cfg.harmonicRipple;
+    const rAmpA = 0.036 * rippleScale;
+    const rAmpB = 0.020 * rippleScale;
+    const hA = pool.heightA;
+    const hB = pool.heightB;
+
+    for (let r = 0; r <= rCount; r++) {
+      const rowOff = r * stride;
+      const z = pool.rowZ[r];
+      const s5z = pool.rowSin5z[r], c5z = pool.rowCos5z[r];
+      const s24z = pool.rowSin24z[r], c24z = pool.rowCos24z[r];
+      const s3z = pool.rowSin3z[r], c3z = pool.rowCos3z[r];
+      const s31z = pool.rowSin31z[r], c31z = pool.rowCos31z[r];
+
+      for (let c = 0; c <= cCount; c++) {
+        const a = pool.colA[c];
+        const sinTw = pool.colSinTwist[c];
+        const cosTw = pool.colCosTwistRaw[c];
+        const dz = z - pool.colCrest[c];
+        const sin5zTw = s5z * cosTw + c5z * sinTw;
+        const warp = dz * (1 + 0.34 * sin5zTw);
+        const profile = 0.14 + 0.86 * Math.exp(-(warp * warp) * pool.colCosTwist[c]);
+        const sin8 = pool.colSin8u[c] * c24z + pool.colCos8u[c] * s24z;
+        const cos3 = c3z * pool.colCos4u[c] + s3z * pool.colSin4u[c];
+        const sin15 = pool.colSin15u[c] * c31z - pool.colCos15u[c] * s31z;
+
+        // Positive upward displacement in normalized height units
+        hA[rowOff + c] = cfg.waveAmp * a * profile - (rAmpA * sin8 * cos3 + rAmpB * sin15);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 2B: Separable 2D Spatial Smoothing ([0.25, 0.5, 0.25] X & Z) + Slope Clamp
+    // -------------------------------------------------------------------------
+    const blurPasses = Math.round(cfg.spatialBlur);
+    for (let p = 0; p < blurPasses; p++) {
+      // Horizontal (X / column) pass: hA -> hB
+      for (let r = 0; r <= rCount; r++) {
+        const rowOff = r * stride;
+        hB[rowOff] = hA[rowOff] * 0.75 + hA[rowOff + 1] * 0.25;
+        for (let c = 1; c < cCount; c++) {
+          hB[rowOff + c] = hA[rowOff + c - 1] * 0.25 + hA[rowOff + c] * 0.50 + hA[rowOff + c + 1] * 0.25;
+        }
+        hB[rowOff + cCount] = hA[rowOff + cCount - 1] * 0.25 + hA[rowOff + cCount] * 0.75;
+      }
+      // Vertical (Z / row) pass: hB -> hA
+      for (let c = 0; c <= cCount; c++) {
+        hA[c] = hB[c] * 0.75 + hB[stride + c] * 0.25;
+        for (let r = 1; r < rCount; r++) {
+          hA[r * stride + c] = hB[(r - 1) * stride + c] * 0.25 + hB[r * stride + c] * 0.50 + hB[(r + 1) * stride + c] * 0.25;
+        }
+        hA[rCount * stride + c] = hB[(rCount - 1) * stride + c] * 0.25 + hB[rCount * stride + c] * 0.75;
+      }
+    }
+
+    // Max Slope Clamp along X (both forward & backward sweep prevents comb-tooth vertical fingers)
+    const maxDelta = cfg.maxSlope;
+    for (let r = 0; r <= rCount; r++) {
+      const rowOff = r * stride;
+      for (let c = 1; c <= cCount; c++) {
+        const prev = hA[rowOff + c - 1];
+        const cur = hA[rowOff + c];
+        if (cur - prev > maxDelta) hA[rowOff + c] = prev + maxDelta;
+        else if (prev - cur > maxDelta) hA[rowOff + c] = prev - maxDelta;
+      }
+      for (let c = cCount - 1; c >= 0; c--) {
+        const next = hA[rowOff + c + 1];
+        const cur = hA[rowOff + c];
+        if (cur - next > maxDelta) hA[rowOff + c] = next + maxDelta;
+        else if (next - cur > maxDelta) hA[rowOff + c] = next - maxDelta;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 3: Project Raw Vertices -> Unified Midpoint-Bezier Surface Grid (surfX, surfY)
+    // -------------------------------------------------------------------------
+    const wAmpX = w * 0.022;
+    const pX = pool.projX;
+    const pY = pool.projY;
+    const sXBuf = pool.surfX;
+    const sYBuf = pool.surfY;
+
+    for (let r = 0; r <= rCount; r++) {
+      const rowOff = r * stride;
+      const shX = pool.rowShiftX[r];
+      const shY = pool.rowShiftY[r];
+      const s6z = pool.rowSin6z[r], c6z = pool.rowCos6z[r];
+
+      for (let c = 0; c <= cCount; c++) {
+        const idx = rowOff + c;
+        const sin6zTw = s6z * pool.colCosTwistRaw[c] + c6z * pool.colSinTwist[c];
+        pX[idx] = pool.colBaseX[c] + shX + wAmpX * pool.colA[c] * sin6zTw;
+        pY[idx] = pool.colBaseY[c] + shY - h * hA[idx];
+      }
+
+      // Exact midpoint-Bezier surface evaluation (0.25*prev + 0.5*cur + 0.25*next, clamped edges)
+      sXBuf[rowOff] = pX[rowOff];
+      sYBuf[rowOff] = pY[rowOff];
+      for (let c = 1; c < cCount; c++) {
+        const idx = rowOff + c;
+        sXBuf[idx] = 0.25 * pX[idx - 1] + 0.50 * pX[idx] + 0.25 * pX[idx + 1];
+        sYBuf[idx] = 0.25 * pY[idx - 1] + 0.50 * pY[idx] + 0.25 * pY[idx + 1];
+      }
+      sXBuf[rowOff + cCount] = pX[rowOff + cCount];
+      sYBuf[rowOff + cCount] = pY[rowOff + cCount];
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 4: Strict Back-to-Front Per-Row Painter's Algorithm (ZERO X-Ray Bleed, ZERO Floating Ribs)
+    // -------------------------------------------------------------------------
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    const minVisX = -14;
+    const maxVisX = w + 14;
+    const bottomY = h + 4;
+    const ribAlpha = cfg.ribOpacity;
+
+    for (let r = 0; r <= rCount; r++) {
+      const currOff = r * stride;
+      const mist = pool.rowMist[r];
+
+      // 1) If r > 0, stroke ONLY short cross-rib segments from row r-1 to row r using unified (surfX, surfY)
+      if (r > 0 && ribAlpha > 0.001) {
+        const prevOff = (r - 1) * stride;
+        ctx.beginPath();
+        for (let c = 0; c <= cCount; c += 2) {
+          const x0 = sXBuf[prevOff + c];
+          const x1 = sXBuf[currOff + c];
+          if ((x0 < minVisX && x1 < minVisX) || (x0 > maxVisX && x1 > maxVisX)) continue;
+          ctx.moveTo(x0, sYBuf[prevOff + c]);
+          ctx.lineTo(x1, sYBuf[currOff + c]);
+        }
+        ctx.globalAlpha = ribAlpha * mist;
+        ctx.strokeStyle = wireGrad;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      // 2) Immediately fill row r's opaque ridge polygon down to canvas bottom (occludes ALL rear rows & ribs)
+      ctx.beginPath();
+      ctx.moveTo(sXBuf[currOff], sYBuf[currOff]);
+      for (let c = 1; c <= cCount; c++) {
+        ctx.lineTo(sXBuf[currOff + c], sYBuf[currOff + c]);
+      }
+      ctx.lineTo(sXBuf[currOff + cCount], bottomY);
+      ctx.lineTo(sXBuf[currOff], bottomY);
+      ctx.closePath();
+      ctx.fillStyle = pool.rowFillAero[r];
+      ctx.fill();
+
+      // 3) Immediately stroke row r's bright top rim along the EXACT SAME (surfX, surfY) path
+      ctx.beginPath();
+      ctx.moveTo(sXBuf[currOff], sYBuf[currOff]);
+      for (let c = 1; c <= cCount; c++) {
+        ctx.lineTo(sXBuf[currOff + c], sYBuf[currOff + c]);
+      }
+      ctx.strokeStyle = wireGrad;
+      ctx.globalAlpha = 0.84 * mist;
+      ctx.lineWidth = 0.95;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Pass 5: Atmospheric Horizon Mist Veil
+    if (horizonVeilGrad) {
+      ctx.fillStyle = horizonVeilGrad;
+      ctx.fillRect(0, 0, w, h * 0.40);
+    }
+
+    // Pass 6: Hover Reticle + Tooltip on unified (surfX, surfY)
+    const tip = $("vertexTip");
+    if (pointer.active) {
+      let bestD2 = 34 * 34;
+      let bestR = -1;
+      let bestC = -1;
+      for (let c = 0; c <= cCount; c++) {
+        const r = pool.colCrestRow[c];
+        const idx = r * stride + c;
+        const dx = sXBuf[idx] - pointer.x;
+        const dy = sYBuf[idx] - pointer.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) { bestD2 = d2; bestR = r; bestC = c; }
+      }
+      if (bestR !== -1) {
+        const idx = bestR * stride + bestC;
+        const vx = sXBuf[idx];
+        const vy = sYBuf[idx];
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(vx, vy, 12, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(216, 255, 250, 0.24)";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(vx, vy, 3.4, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.restore();
+
+        const spd = pool.colSpeed[bestC];
+        const age = Math.max(0, (1 - clamp(pool.colU[bestC], 0, 1)) * WINDOW_SECONDS);
+        $("tipSpeed").textContent = `${spd.toFixed(1)} MB/s`;
+        $("tipAge").textContent = age < 0.35 ? "Now" : `-${age.toFixed(1)}s`;
+        $("tipSource").textContent = spd < 0.05 ? "Idle" : age < 0.35 ? "Live" : "Real crest";
+        tip.style.left = `${clamp(vx, 72, w - 72)}px`;
+        tip.style.top = `${clamp(vy - 12, 52, h - 12)}px`;
+        tip.classList.add("is-visible");
+      } else {
+        tip.classList.remove("is-visible");
+      }
+    } else {
+      tip.classList.remove("is-visible");
+    }
+
+    fpsCount++;
+    if (now - fpsStamp >= 500) {
+      const fps = Math.round((fpsCount * 1000) / (now - fpsStamp));
+      $("fpsChip").textContent = `${fps} FPS · ${rCount}×${cCount}`;
+      fpsCount = 0;
+      fpsStamp = now;
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  // Pointer events
+  card.addEventListener("mouseenter", () => { hovered = true; });
+  card.addEventListener("mousemove", (e) => {
+    const r = card.getBoundingClientRect();
+    hovered = true;
+    pointer.active = !e.target.closest(".hero-top-right");
+    pointer.x = e.clientX - r.left;
+    pointer.y = e.clientY - r.top;
+  });
+  card.addEventListener("mouseleave", () => { hovered = false; pointer.active = false; });
+
+  // Playback & Drawer controls
+  $("toggleDrawerBtn").addEventListener("click", () => {
+    const collapsed = $("workspace").classList.toggle("drawer-collapsed");
+    $("toggleDrawerBtn").textContent = collapsed ? "Show Controls" : "Hide Controls";
+  });
+  $("pauseBtn").addEventListener("click", () => {
+    paused = !paused;
+    $("pauseBtn").textContent = paused ? "Resume" : "Pause";
+    $("pauseBtn").classList.toggle("is-active", paused);
+    $("stepBtn").disabled = !paused;
+  });
+  $("stepBtn").addEventListener("click", () => {
+    if (paused) stepOnce = true;
+  });
+
+  function setScenario(next, label) {
+    scenario = next;
+    scenarioStart = performance.now();
+    for (const b of $("scenarioPresets").querySelectorAll("[data-scenario]")) {
+      b.classList.toggle("is-active", b.dataset.scenario === next);
+    }
+    $("scenarioCaption").textContent = `Scenario: ${label} · Hover mesh to inspect vertices`;
+  }
+
+  $("scenarioPresets").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-scenario]");
+    if (!btn) return;
+    autoPilot = false;
+    $("autoPilotChk").checked = false;
+    setScenario(btn.dataset.scenario, btn.textContent.trim());
+  });
+
+  $("simSpeed").addEventListener("input", (e) => {
+    manualMBps = Number(e.target.value);
+    $("simSpeedLbl").textContent = `${manualMBps} MB/s`;
+    autoPilot = false;
+    $("autoPilotChk").checked = false;
+    setScenario("manual", `Manual ${manualMBps} MB/s`);
+  });
+
+  $("autoPilotChk").addEventListener("change", (e) => {
+    autoPilot = e.target.checked;
+    if (autoPilot) $("scenarioCaption").textContent = "Scenario: Auto-Pilot Cycle · Hover mesh to inspect vertices";
+  });
+
+  $("btnSpike").addEventListener("click", () => {
+    spikeUntil = performance.now() + 1800;
+  });
+  $("btnStall").addEventListener("click", () => {
+    stallUntil = performance.now() + 2000;
+  });
+
+  function triggerFakeSpeedTest() {
+    const now = performance.now();
+    sessionPeakMBps = 0;
+    speedTestStart = now;
+    speedTestEnd = now + 10000;
+    $("heroSpeedTestBtn").dataset.running = "1";
+    $("heroSpeedTestBtn").textContent = "Testing…";
+    $("scenarioCaption").textContent = "Scenario: Fake 10s Speed Test (Peak badge auto-fades 10s after end)";
+  }
+  $("btnFakeTest").addEventListener("click", triggerFakeSpeedTest);
+  $("heroSpeedTestBtn").addEventListener("click", triggerFakeSpeedTest);
+
+  function applyDimensions() {
+    card.style.width = cfg.fullWidth ? "100%" : `${cfg.canvasWidth}px`;
+    card.style.height = `${cfg.canvasHeight}px`;
+    $("canvasWidth").disabled = cfg.fullWidth;
+    $("dimCaption").textContent = `Canvas: ${cfg.fullWidth ? "100%" : cfg.canvasWidth + "px"} × ${cfg.canvasHeight}px`;
+  }
+
+  function syncLabels() {
+    $("ampLbl").textContent = cfg.waveAmp.toFixed(2);
+    $("flowLbl").textContent = `${cfg.flowSpeed.toFixed(2)}×`;
+    $("dampLbl").textContent = cfg.inputDamping.toFixed(2);
+    $("blurLbl").textContent = `${cfg.spatialBlur} passes`;
+    $("slopeLbl").textContent = cfg.maxSlope.toFixed(3);
+    $("taperLbl").textContent = cfg.edgeTaper.toFixed(2);
+    $("rippleLbl").textContent = `${cfg.harmonicRipple.toFixed(2)}×`;
+    $("densityLbl").textContent = `${cfg.rowCount} × ${getCols(cfg.rowCount)}`;
+    $("ribOpLbl").textContent = cfg.ribOpacity.toFixed(2);
+    $("widthLbl").textContent = cfg.fullWidth ? "100%" : `${cfg.canvasWidth} px`;
+    $("heightLbl").textContent = `${cfg.canvasHeight} px`;
+    $("xSpanLbl").textContent = cfg.xSpan.toFixed(2);
+    $("zSpreadLbl").textContent = cfg.zSpread.toFixed(2);
+    $("obliqueLbl").textContent = cfg.obliqueAngle.toFixed(2);
+    $("vOffsetLbl").textContent = cfg.verticalOffset.toFixed(2);
+  }
+
+  const sliderKeys = [
+    ["waveAmp", "waveAmp"],
+    ["flowSpeed", "flowSpeed"],
+    ["inputDamping", "inputDamping"],
+    ["spatialBlur", "spatialBlur"],
+    ["maxSlope", "maxSlope"],
+    ["edgeTaper", "edgeTaper"],
+    ["harmonicRipple", "harmonicRipple"],
+    ["rowCount", "rowCount"],
+    ["ribOpacity", "ribOpacity"],
+    ["canvasWidth", "canvasWidth"],
+    ["canvasHeight", "canvasHeight"],
+    ["xSpan", "xSpan"],
+    ["zSpread", "zSpread"],
+    ["obliqueAngle", "obliqueAngle"],
+    ["verticalOffset", "verticalOffset"],
+  ];
+
+  for (const [id, key] of sliderKeys) {
+    $(id).addEventListener("input", () => {
+      cfg[key] = Number($(id).value);
+      syncLabels();
+      applyDimensions();
+    });
+  }
+
+  $("fullWidthChk").addEventListener("change", (e) => {
+    cfg.fullWidth = e.target.checked;
+    syncLabels();
+    applyDimensions();
+  });
+
+  $("resetBtn").addEventListener("click", () => {
+    Object.assign(cfg, DEFAULTS);
+    for (const [id, key] of sliderKeys) $(id).value = String(cfg[key]);
+    $("fullWidthChk").checked = cfg.fullWidth;
+    syncLabels();
+    applyDimensions();
+    $("copyToast").textContent = "Reset to clean anti-artifact defaults.";
+    setTimeout(() => { $("copyToast").textContent = ""; }, 2600);
+  });
+
+  $("copyConfigBtn").addEventListener("click", async () => {
+    const snippet = JSON.stringify({
+      mesh: {
+        rows: cfg.rowCount,
+        cols: getCols(cfg.rowCount),
+        waveAmplitude: cfg.waveAmp,
+        flowSpeed: cfg.flowSpeed,
+        inputDamping: cfg.inputDamping,
+        spatialBlurPasses: cfg.spatialBlur,
+        maxSlopeClamp: cfg.maxSlope,
+        leadingEdgeTaper: cfg.edgeTaper,
+        harmonicRipple: cfg.harmonicRipple,
+        crossRibOpacity: cfg.ribOpacity,
+      },
+      framing: {
+        canvasWidth: cfg.fullWidth ? "100%" : `${cfg.canvasWidth}px`,
+        canvasHeight: `${cfg.canvasHeight}px`,
+        uMin: Number((0.5 - cfg.xSpan * 0.5).toFixed(3)),
+        uMax: Number((0.5 + cfg.xSpan * 0.5).toFixed(3)),
+        zNear: -1.25,
+        zFar: Number((-1.25 + cfg.zSpread).toFixed(3)),
+        obliqueAngle: cfg.obliqueAngle,
+        verticalOffset: cfg.verticalOffset,
+      },
+    }, null, 2);
+    try {
+      await navigator.clipboard.writeText(snippet);
+      $("copyToast").textContent = "Copied preset JSON config to clipboard!";
+    } catch {
+      $("copyToast").textContent = "Preset JSON logged to console (clipboard restricted).";
+      console.log(snippet);
+    }
+    setTimeout(() => { $("copyToast").textContent = ""; }, 3200);
+  });
+
+  syncLabels();
+  applyDimensions();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

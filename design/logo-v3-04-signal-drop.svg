@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="g4" x1="128" y1="28" x2="128" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b4d65"/>
+      <stop offset="52%" stop-color="#1b91ad"/>
+      <stop offset="100%" stop-color="#3cd5ae"/>
+    </linearGradient>
+    <mask id="m4">
+      <rect width="256" height="256" fill="#fff"/>
+      <path d="M 90 88 Q 128 64 166 88" stroke="#000" stroke-width="14" stroke-linecap="round" fill="none"/>
+      <path d="M 128 104 L 128 166" stroke="#000" stroke-width="19" stroke-linecap="round"/>
+      <path d="M 96 138 L 128 172 L 160 138" stroke="#000" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </mask>
+  </defs>
+  <!-- 4. Signal Wing-Drop: Custom downward plumb drop with flared aerodynamic wing shoulders (not a plain map pin) -->
+  <path mask="url(#m4)" fill="url(#g4)" d="M 128 32 C 166 32 192 50 218 76 C 228 86 226 100 212 118 L 138 226 C 132 234 124 234 118 226 L 44 118 C 30 100 28 86 38 76 C 64 50 90 32 128 32 Z"/>
+</svg>

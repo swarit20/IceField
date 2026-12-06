@@ -1,0 +1,39 @@
+[workspace]
+
+[package]
+name = "signalfield-setup"
+version = "0.1.18"
+edition = "2021"
+build = "build.rs"
+
+[dependencies]
+tao = "0.37"
+wry = "0.57"
+flate2 = "1.1"
+crc32fast = "1.5"
+winreg = "0.56"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+windows-core = "0.62"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+tauri-winres = "0.3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+codegen-units = 1
+strip = true

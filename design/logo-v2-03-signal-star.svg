@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="c3Star" x1="34" y1="24" x2="218" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#09384a"/>
+      <stop offset="48%" stop-color="#197d97"/>
+      <stop offset="84%" stop-color="#58cde1"/>
+      <stop offset="100%" stop-color="#aef6ff"/>
+    </linearGradient>
+    <radialGradient id="c3Core" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(128 120) rotate(90) scale(58)">
+      <stop offset="0%" stop-color="#d2ffc8" stop-opacity="0.88"/>
+      <stop offset="50%" stop-color="#4be4ba" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#4be4ba" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="c3Sheen" x1="128" y1="18" x2="128" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.60"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="c3Clip">
+      <path d="M128 20 C143 84 174 108 236 122 C174 137 146 164 128 238 C110 164 82 137 20 122 C82 108 113 84 128 20 Z"/>
+    </clipPath>
+    <filter id="c3Shadow" x="-40" y="-40" width="336" height="336" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#09384a" flood-opacity="0.30"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#c3Shadow)">
+    <!-- Asymmetric 4-point concave cutout star weighted toward lower download spire -->
+    <path d="M128 20 C143 84 174 108 236 122 C174 137 146 164 128 238 C110 164 82 137 20 122 C82 108 113 84 128 20 Z" fill="url(#c3Star)"/>
+
+    <g clip-path="url(#c3Clip)">
+      <circle cx="128" cy="122" r="58" fill="url(#c3Core)"/>
+      <!-- Volumetric layered Liquid Glass wave planes across the star (clean at 18px) -->
+      <path d="M10 122 Q74 96 128 118 T246 112 L246 248 L10 248 Z" fill="#2aa3bd" fill-opacity="0.46"/>
+      <path d="M10 144 Q78 120 128 140 T246 134 L246 248 L10 248 Z" fill="#70e3ef" fill-opacity="0.44"/>
+      <path d="M10 122 Q74 96 128 118 T246 112" stroke="#ffffff" stroke-opacity="0.92" stroke-width="3.8" stroke-linecap="round"/>
+      <path d="M14 146 Q78 122 128 142 T242 136" stroke="#c8fff0" stroke-opacity="0.90" stroke-width="3.2" stroke-linecap="round"/>
+
+      <!-- Upper translucent glass highlight -->
+      <path d="M128 20 C139 68 160 94 214 114 C166 112 128 106 86 112 C106 90 118 62 128 20 Z" fill="url(#c3Sheen)"/>
+    </g>
+
+    <path d="M128 20 C143 84 174 108 236 122 C174 137 146 164 128 238 C110 164 82 137 20 122 C82 108 113 84 128 20 Z" stroke="#e8fdff" stroke-opacity="0.92" stroke-width="2.2" stroke-linejoin="round"/>
+  </g>
+</svg>

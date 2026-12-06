@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="c5Top" x1="28" y1="32" x2="226" y2="146" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#093849"/>
+      <stop offset="52%" stop-color="#187e98"/>
+      <stop offset="100%" stop-color="#6ce0f0"/>
+    </linearGradient>
+    <linearGradient id="c5Bot" x1="28" y1="114" x2="228" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#b6ff99"/>
+      <stop offset="48%" stop-color="#35ba95"/>
+      <stop offset="100%" stop-color="#0f647d"/>
+    </linearGradient>
+    <radialGradient id="c5Orb" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(122 122) rotate(55) scale(26)">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="45%" stop-color="#a8ffda"/>
+      <stop offset="100%" stop-color="#2bbbd4"/>
+    </radialGradient>
+    <linearGradient id="c5Highlight" x1="56" y1="36" x2="180" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="c5TopClip">
+      <path d="M24 128 C20 72 64 30 128 32 C178 34 214 58 232 34 C232 76 202 108 158 102 C112 96 72 104 24 128 Z"/>
+    </clipPath>
+    <filter id="c5Shadow" x="-40" y="-40" width="336" height="336" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#09384a" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#c5Shadow)">
+    <!-- Lower interlocking Aero Emerald Wave Blade arcing up cleanly around central nexus orb -->
+    <path d="M24 222 C24 180 54 148 98 154 C144 160 184 152 232 128 C236 184 192 226 128 224 C78 222 42 198 24 222 Z" fill="url(#c5Bot)" stroke="#e6fff6" stroke-opacity="0.90" stroke-width="2.2"/>
+    <path d="M44 202 C82 170 132 182 204 152" stroke="#ffffff" stroke-opacity="0.72" stroke-width="2.8" stroke-linecap="round"/>
+
+    <!-- Upper sweeping Deep-Teal Topographic Wave Blade curving around top of orb -->
+    <path d="M24 128 C20 72 64 30 128 32 C178 34 214 58 232 34 C232 76 202 108 158 102 C112 96 72 104 24 128 Z" fill="url(#c5Top)"/>
+
+    <g clip-path="url(#c5TopClip)">
+      <path d="M20 96 Q80 58 140 80 T234 52" stroke="#ffffff" stroke-opacity="0.86" stroke-width="3" stroke-linecap="round"/>
+      <path d="M22 114 Q84 78 144 98 T234 72" stroke="#c8faff" stroke-opacity="0.80" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M28 102 C44 50 92 34 148 40 C178 44 198 48 218 42 C188 64 136 62 94 78 C64 90 42 98 28 102 Z" fill="url(#c5Highlight)"/>
+    </g>
+
+    <path d="M24 128 C20 72 64 30 128 32 C178 34 214 58 232 34 C232 76 202 108 158 102 C112 96 72 104 24 128 Z" stroke="#e4fbff" stroke-opacity="0.90" stroke-width="2.2"/>
+
+    <!-- Glowing Liquid Glass Signal Orb nestled symmetrically inside the S-channel -->
+    <circle cx="128" cy="128" r="19" fill="url(#c5Orb)" stroke="#ffffff" stroke-width="2.8"/>
+    <ellipse cx="122" cy="120" rx="7" ry="4" transform="rotate(-28 122 120)" fill="#ffffff" fill-opacity="0.85"/>
+  </g>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="g1" x1="128" y1="32" x2="128" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0d5b75"/>
+      <stop offset="58%" stop-color="#1c97b3"/>
+      <stop offset="100%" stop-color="#35d0aa"/>
+    </linearGradient>
+    <mask id="m1">
+      <rect width="256" height="256" fill="#fff"/>
+      <!-- Centered compact signal arc + dot/stem completely framed inside wide solid top dish -->
+      <path d="M 94 82 Q 128 58 162 82" stroke="#000" stroke-width="13" stroke-linecap="round" fill="none"/>
+      <circle cx="128" cy="100" r="8" fill="#000"/>
+    </mask>
+  </defs>
+  <!-- 1. Signal Funnel Arrow: Broad solid signal dish narrowing cleanly down into a chunky download arrowhead -->
+  <path mask="url(#m1)" fill="url(#g1)" d="M 38 56 C 88 26 168 26 218 56 C 228 62 230 74 222 86 L 164 136 L 164 150 L 194 150 C 205 150 210 162 202 170 L 138 228 C 132 234 124 234 118 228 L 54 170 C 46 162 51 150 62 150 L 92 150 L 92 136 L 34 86 C 26 74 28 62 38 56 Z"/>
+</svg>

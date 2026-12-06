@@ -1,0 +1,321 @@
+/* Apple iOS 26 Liquid Glass Optical Materiality & Elastic Controls */
+
+:root {
+  --lg-clear-fill: rgba(255, 255, 255, 0.16);
+  --lg-clear-hover: rgba(255, 255, 255, 0.25);
+  --lg-clear-bar: rgba(255, 255, 255, 0.42);
+  --lg-rim-hi: rgba(255, 255, 255, 0.88);
+  --lg-rim-lo: rgba(255, 255, 255, 0.34);
+  --lg-rim-caustic: rgba(154, 232, 255, 0.34);
+  --lg-prism-cyan: rgba(74, 224, 255, 0.24);
+  --lg-prism-rose: rgba(255, 168, 228, 0.16);
+  --lg-shadow: 0 8px 24px rgba(15, 45, 75, 0.08), 0 2px 6px rgba(15, 45, 75, 0.05);
+}
+
+/* GPU-free Liquid Glass sheen & specular highlights (zero backdrop-filter textures) */
+.lg-refract-pill,
+.lg-refract-circle,
+.lg-refract-droplet {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    inset 1px 0 0 rgba(255, 255, 255, 0.48),
+    var(--lg-shadow);
+}
+
+.lg-refract-bar {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.06) 52%,
+    rgba(218, 244, 255, 0.14) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    inset 1px 0 0 rgba(255, 255, 255, 0.52),
+    var(--lg-shadow);
+}
+
+/* JellyGlass interactive capsule & circular buttons */
+.desk .jelly-glass-btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.64);
+  background: var(--lg-clear-fill);
+  box-shadow:
+    inset 0 1.5px 1.5px var(--lg-rim-hi),
+    inset 0 -1.5px 2px var(--lg-rim-lo),
+    inset 1px 0 3px var(--lg-prism-cyan),
+    inset -1px 0 3px var(--lg-prism-rose),
+    var(--lg-shadow);
+
+  transform-origin: center center;
+}
+
+.desk .jelly-glass-btn:hover:not(:disabled) {
+  background: var(--lg-clear-hover);
+  border-color: rgba(255, 255, 255, 0.84);
+}
+
+.desk .jelly-glass-btn.is-primary {
+  background: linear-gradient(
+    180deg,
+    rgba(241, 253, 198, 0.84) 0%,
+    rgba(191, 236, 134, 0.78) 54%,
+    rgba(155, 217, 94, 0.84) 100%
+  );
+  border-color: rgba(114, 179, 46, 0.56);
+  color: #163307;
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.92),
+    inset 0 -1.5px 2px rgba(96, 162, 34, 0.28),
+    inset 0 0 10px rgba(255, 255, 255, 0.34),
+    0 8px 20px rgba(72, 132, 24, 0.16);
+}
+
+.desk .jelly-glass-btn.is-primary:hover:not(:disabled) {
+  background: linear-gradient(
+    180deg,
+    rgba(245, 255, 208, 0.92) 0%,
+    rgba(200, 242, 146, 0.86) 54%,
+    rgba(164, 224, 102, 0.92) 100%
+  );
+}
+
+.desk .jelly-glass-btn.is-circle:not(.glass-icon-pill):not(.tool-icon):not(.settings-gear) {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+}
+
+.desk .jelly-glass-btn.row-primary {
+  background: var(--lg-clear-fill);
+}
+
+.desk .jelly-glass-btn.row-primary.is-open {
+  background: rgba(228, 251, 200, 0.44);
+  border-color: rgba(126, 192, 62, 0.48);
+  color: #163d0b;
+}
+
+.jelly-glass-btn-content {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.jelly-glass-specular {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  mix-blend-mode: soft-light;
+}
+
+.jelly-glass-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.92),
+    inset 0 0 16px rgba(132, 232, 255, 0.65);
+}
+
+/* Sliding Magnifying Droplet Lens (Sidebar, Tabs, Speed Pills, Simulation) */
+.droplet-group {
+  position: relative;
+}
+
+.droplet-lens {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.44) 0%,
+    rgba(232, 249, 255, 0.18) 48%,
+    rgba(255, 255, 255, 0.32) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.96),
+    inset 0 -1.5px 2px rgba(120, 224, 255, 0.36),
+    inset 2px 0 4px rgba(102, 228, 255, 0.24),
+    inset -2px 0 4px rgba(255, 168, 228, 0.20),
+    0 5px 16px rgba(15, 65, 108, 0.14);
+}
+
+.desk nav button,
+.preset-chip.droplet-tab-btn,
+.pills .droplet-tab-btn {
+  position: relative;
+}
+
+.desk nav button > svg,
+.desk nav button > span:not(.droplet-lens),
+.desk nav button > b,
+.preset-chip.droplet-tab-btn > span:not(.droplet-lens),
+.pills .droplet-tab-btn > span:not(.droplet-lens) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Segmented Liquid Tabs (Hud / Dialogs / Filters) */
+.droplet-tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.26);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.82),
+    inset 0 -1px 2px rgba(14, 52, 82, 0.06);
+}
+
+.droplet-tabs .droplet-tab-btn {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  color: inherit;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.droplet-tabs .droplet-tab-btn > span:not(.droplet-lens) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Control-Center style Elastic Capsule Slider */
+.elastic-slider-wrap {
+  display: grid;
+  gap: 6px;
+  user-select: none;
+}
+
+.elastic-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.elastic-slider-head strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.elastic-capsule-track {
+  position: relative;
+  height: 32px;
+  border-radius: 999px;
+  overflow: hidden;
+  cursor: ew-resize;
+  touch-action: none;
+  background: rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.85),
+    inset 0 -1.5px 2px rgba(15, 65, 102, 0.10),
+    0 6px 18px rgba(15, 55, 86, 0.08);
+  transform-origin: center center;
+}
+
+.elastic-capsule-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  border-radius: 999px 14px 14px 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(220, 250, 175, 0.88) 0%,
+    rgba(136, 224, 255, 0.88) 65%,
+    rgba(195, 247, 255, 0.96) 100%
+  );
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 2px rgba(34, 134, 182, 0.24),
+    0 0 14px rgba(124, 226, 255, 0.36);
+  pointer-events: none;
+}
+
+.elastic-capsule-label {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sticky Command Bar & Floating Sheets Curved Edge Refraction */
+.desk.dashboard-window .command-strip.lg-sticky-bar {
+  position: sticky;
+  top: 6px;
+  z-index: 12;
+  background: var(--lg-clear-bar);
+  border-color: rgba(255, 255, 255, 0.76);
+  box-shadow:
+    inset 0 1.5px 1.5px var(--lg-rim-hi),
+    inset 0 -2px 3px var(--lg-rim-caustic),
+    inset 2px 0 4px var(--lg-prism-cyan),
+    inset -2px 0 4px var(--lg-prism-rose),
+    0 10px 28px rgba(15, 52, 82, 0.11);
+}
+
+/* Floating dialogs & HUDs use subtle bar rim refraction */
+.desk .desk-dialog,
+.desk .intake-panel.glass,
+.desk .hud,
+.desk .result-glass {
+  box-shadow:
+    inset 0 1.5px 1.5px var(--lg-rim-hi),
+    inset 0 -1.5px 2px var(--lg-rim-caustic),
+    inset 1.5px 0 4px var(--lg-prism-cyan),
+    inset -1.5px 0 4px var(--lg-prism-rose),
+    0 20px 44px rgba(12, 42, 70, 0.16);
+}
+
+.desk .confirm-dialog {
+  width: min(430px, 94vw);
+  background: rgba(244, 251, 255, .94);
+  border: 1px solid #ffffffd9;
+  box-shadow: inset 0 1px 0 #fff, 0 16px 42px #17384d48;
+}
+.confirm-dialog h2 { margin: 0; }
+.confirm-dialog > p { font-size: 13px; line-height: 1.5; margin: 9px 0 0; }
+.desk-dialog.confirm-dialog .checkline { margin-top: 12px; gap: 8px; min-height: 20px; font-size: 12px; }
+.confirm-dialog .checkline input { flex: none; margin: 0; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 17px; }
+.desk .confirm-dialog .confirm-actions .confirm-danger:not(.iconbutton) {
+  color: #291019;
+  background: linear-gradient(180deg, #ffd7df 0%, #ff8c9e 48%, #e54865 51%, #ff6b81 100%);
+  border-color: #9c2a45a6;
+  box-shadow: inset 0 1px 0 #fff9, 0 3px 10px #98254630;
+}

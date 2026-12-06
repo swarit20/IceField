@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignalField Setup</title>
+  <style>
+    :root {
+      --ink: #0c3144;
+      --ink-soft: #3c6276;
+      --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      --mono: "Cascadia Mono", Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--sans);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+      background: #f8fcfe;
+    }
+
+    .streamline-root {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid rgba(114, 174, 198, 0.34);
+    }
+
+    .c4-deck {
+      position: relative;
+      padding: 13px 18px 16px 22px;
+      background: linear-gradient(125deg, #ffffff 0%, #eaf7fc 58%, #d7f1f8 100%);
+      border-bottom: 1px solid rgba(102, 170, 196, 0.28);
+      overflow: hidden;
+      flex: none;
+      cursor: default;
+    }
+
+    .streamline-root[data-step="4"] .c4-deck {
+      background: linear-gradient(125deg, #ffffff 0%, #ecfbf5 58%, #d4f4e7 100%);
+    }
+
+    .c4-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .c4-deck-top {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 9px;
+    }
+
+    .c4-badge {
+      font: 600 10px var(--mono);
+      color: #19607a;
+      background: #f0f8fc;
+      border: 1px solid rgba(98, 166, 194, 0.36);
+      padding: 3px 9px;
+      border-radius: 999px;
+      box-shadow: inset 0 1px 0 #ffffff;
+    }
+
+    .win-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      position: relative;
+      z-index: 6;
+    }
+
+    .win-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 1px solid rgba(90, 152, 178, 0.28);
+      background: linear-gradient(to bottom, rgba(255, 255, 255, 0.95), rgba(226, 245, 252, 0.85));
+      color: #265369;
+      display: grid;
+      place-items: center;
+      font: 700 12px/1 var(--sans);
+      cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+      transition: background 140ms ease, transform 120ms ease, color 140ms ease, opacity 140ms ease;
+    }
+
+    .win-btn:hover:not(:disabled) {
+      background: #ffffff;
+      color: #0b3a4a;
+      transform: translateY(-0.5px);
+    }
+
+    .win-btn.close:hover:not(:disabled) {
+      color: #9f1239;
+      border-color: rgba(225, 29, 72, 0.38);
+      background: linear-gradient(to bottom, #fff5f6, #ffe0e5);
+    }
+
+    .win-btn:disabled {
+      opacity: 0.38;
+      cursor: default;
+    }
+
+    .c4-brand-row {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 15px;
+    }
+
+    .c4-logo {
+      width: 68px;
+      height: 68px;
+      object-fit: contain;
+      display: block;
+      flex: none;
+      filter: drop-shadow(0 5px 10px rgba(11, 58, 78, 0.18));
+      pointer-events: none;
+    }
+
+    .h1-title {
+      margin: 0 0 2px;
+      font: 700 22px/1.18 var(--sans);
+      letter-spacing: -0.02em;
+      color: #092c3e;
+    }
+
+    .sub-line {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--ink-soft);
+      max-width: 245px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .c4-main {
+      flex: 1;
+      padding: 15px 22px 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 10px;
+      background: #ffffff;
+      min-height: 0;
+    }
+
+    .eyebrow {
+      font: 700 10px var(--mono);
+      letter-spacing: 0.9px;
+      text-transform: uppercase;
+      color: #197490;
+    }
+
+    .body-copy {
+      margin: 0;
+      font-size: 12.6px;
+      line-height: 1.5;
+      color: var(--ink-soft);
+    }
+
+    .c4-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .chip {
+      font: 600 10.5px var(--sans);
+      color: #15536b;
+      background: #f5fbfe;
+      border: 1px solid rgba(104, 174, 200, 0.34);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .path-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px 7px 12px;
+      border-radius: 13px;
+      background: linear-gradient(to bottom, #ffffff, #eff8fc);
+      border: 1px solid rgba(102, 168, 194, 0.38);
+    }
+
+    .path-text {
+      flex: 1;
+      min-width: 0;
+      font: 550 11.4px var(--mono);
+      color: #113a4e;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      border-radius: 13px;
+      background: rgba(247, 252, 254, 0.92);
+      border: 1px solid rgba(102, 168, 194, 0.28);
+    }
+
+    .toggle-row strong {
+      display: block;
+      font-size: 12.2px;
+      font-weight: 620;
+      color: #0c3346;
+    }
+
+    .toggle-row small {
+      display: block;
+      font-size: 10.8px;
+      color: #4f778b;
+    }
+
+    .aero-switch {
+      appearance: none;
+      flex: none;
+      position: relative;
+      width: 40px;
+      height: 22px;
+      border-radius: 999px;
+      border: 1px solid rgba(90, 152, 178, 0.44);
+      background: linear-gradient(to bottom, #c5dbe4, #e1eff5);
+      cursor: pointer;
+      padding: 0;
+      box-shadow: inset 0 1px 3px rgba(18, 62, 82, 0.16);
+      transition: background 180ms ease, border-color 180ms ease;
+    }
+
+    .aero-switch[aria-checked="true"] {
+      border-color: rgba(74, 158, 52, 0.75);
+      background: linear-gradient(to bottom, #b7e97a, #64b644);
+    }
+
+    .aero-switch::after {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: linear-gradient(to bottom, #ffffff, #edf6fa);
+      box-shadow: 0 2px 5px rgba(10, 48, 66, 0.26);
+      transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .aero-switch[aria-checked="true"]::after {
+      transform: translateX(18px);
+    }
+
+    .bridge-note {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 11px;
+      border-radius: 11px;
+      font-size: 11.2px;
+      color: #1a546d;
+      background: rgba(230, 246, 253, 0.82);
+      border: 1px solid rgba(108, 176, 204, 0.34);
+    }
+
+    .progress-wrap {
+      display: grid;
+      gap: 8px;
+    }
+
+    .progress-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .progress-status {
+      font-size: 12.6px;
+      font-weight: 600;
+      color: #0d3b50;
+    }
+
+    .progress-pct {
+      font: 700 17px var(--mono);
+      font-variant-numeric: tabular-nums;
+      color: #0e4a62;
+    }
+
+    .progress-track {
+      position: relative;
+      height: 12px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: linear-gradient(to bottom, #bed8e2, #def0f5 55%, #f3fbfd);
+      border: 1px solid rgba(84, 152, 178, 0.44);
+      box-shadow: inset 0 1.5px 3px rgba(15, 64, 86, 0.16);
+    }
+
+    .progress-fill {
+      position: relative;
+      height: 100%;
+      width: 100%;
+      transform-origin: left center;
+      border-radius: 999px;
+      background:
+        linear-gradient(
+          to bottom,
+          rgba(244, 255, 224, 0.88) 0%,
+          rgba(198, 244, 148, 0.54) 44%,
+          transparent 50%,
+          rgba(42, 148, 86, 0.18) 70%,
+          rgba(235, 255, 198, 0.56) 100%
+        ),
+        linear-gradient(90deg, #1b938c 0%, #44b86b 56%, #88d642 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      will-change: transform;
+      overflow: hidden;
+    }
+
+    .progress-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(108deg, transparent 20%, rgba(255, 255, 255, 0.62) 48%, rgba(255, 255, 255, 0.14) 56%, transparent 74%);
+      animation: sheenSweep 2.2s ease-in-out infinite;
+      will-change: transform;
+    }
+
+    @keyframes sheenSweep {
+      0% { transform: translateX(-110%); }
+      85%, 100% { transform: translateX(110%); }
+    }
+
+    .ready-callout {
+      padding: 11px 14px;
+      border-radius: 14px;
+      font-size: 12.2px;
+      line-height: 1.52;
+      color: #11413a;
+      background: linear-gradient(135deg, rgba(238, 252, 246, 0.95), rgba(226, 248, 243, 0.88));
+      border: 1px solid rgba(68, 186, 144, 0.38);
+    }
+
+    .error-callout {
+      padding: 10px 13px;
+      border-radius: 13px;
+      background: linear-gradient(145deg, #fff5f6, #ffe7eb);
+      border: 1px solid rgba(205, 58, 86, 0.35);
+      font-size: 11.8px;
+      line-height: 1.45;
+      color: #881337;
+      text-align: left;
+    }
+
+    .pill-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font: 650 11px var(--sans);
+      color: #164924;
+      background: linear-gradient(to bottom, #f2ffe2, #ccf2a2);
+      border: 1px solid rgba(98, 165, 68, 0.56);
+    }
+
+    .pill-inline i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #3eb52e;
+      display: inline-block;
+    }
+
+    .sub-link-btn {
+      align-self: flex-start;
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: #216780;
+      font: 600 11.2px var(--sans);
+      cursor: pointer;
+      padding: 2px 8px;
+      margin-left: -6px;
+      border-radius: 999px;
+    }
+
+    .sub-link-btn:hover {
+      background: rgba(114, 186, 210, 0.16);
+      text-decoration: underline;
+    }
+
+    .c4-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 22px 16px;
+      background: #ffffff;
+      flex: none;
+    }
+
+    .c4-dots {
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .c4-dots span {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #cde4ee;
+      transition: width 180ms ease, background 180ms ease;
+    }
+
+    .c4-dots span.is-done { background: #48be72; }
+    .c4-dots span.is-active { width: 20px; border-radius: 999px; background: #1986a3; }
+
+    .c4-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 35px;
+      padding: 0 18px;
+      border-radius: 999px;
+      font: 600 12.5px var(--sans);
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 140ms ease, box-shadow 160ms ease;
+    }
+
+    .btn:active:not(:disabled) { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.45; cursor: default; }
+
+    .btn-primary {
+      color: #13380d;
+      border: 1px solid rgba(98, 159, 66, 0.78);
+      background: linear-gradient(
+        to bottom,
+        rgba(247, 255, 224, 0.96) 0%,
+        rgba(206, 241, 152, 0.92) 47%,
+        rgba(156, 214, 96, 0.90) 51%,
+        rgba(198, 237, 145, 0.96) 100%
+      );
+      box-shadow:
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
+        inset 0 -1px 2px rgba(72, 138, 32, 0.25),
+        0 6px 14px rgba(68, 132, 42, 0.20);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-1px);
+      filter: brightness(1.03);
+    }
+
+    .btn-aqua {
+      color: #0e3d52;
+      border: 1px solid rgba(94, 168, 196, 0.54);
+      background: linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.97) 0%,
+        rgba(224, 247, 254, 0.88) 47%,
+        rgba(192, 232, 247, 0.84) 51%,
+        rgba(232, 250, 255, 0.94) 100%
+      );
+      box-shadow:
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+        0 4px 10px rgba(16, 86, 118, 0.12);
+    }
+
+    .btn-aqua:hover:not(:disabled) {
+      transform: translateY(-1px);
+      filter: brightness(1.02);
+    }
+
+    .btn-ghost {
+      color: var(--ink-soft);
+      border: 1px solid rgba(86, 146, 174, 0.30);
+      background: rgba(255, 255, 255, 0.80);
+      height: 33px;
+      padding: 0 14px;
+      font-size: 12px;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.98);
+      color: var(--ink);
+    }
+
+    .btn-compact {
+      height: 28px;
+      padding: 0 12px;
+      font-size: 11.5px;
+    }
+  </style>
+</head>
+<body>
+  <div id="installerRoot" class="streamline-root" data-step="1">
+    <header id="dragDeck" class="c4-deck">
+      <canvas id="waveCanvas" class="c4-canvas"></canvas>
+      <div class="c4-deck-top">
+        <span class="c4-badge">SignalField · v{{APP_VERSION}}</span>
+        <div class="win-controls">
+          <button type="button" id="minBtn" class="win-btn" aria-label="Minimize">–</button>
+          <button type="button" id="closeBtn" class="win-btn close" aria-label="Close">×</button>
+        </div>
+      </div>
+      <div class="c4-brand-row">
+        <img class="c4-logo" src="{{ICON_SRC}}" alt="SignalField" />
+        <div>
+          <h1 id="deckTitle" class="h1-title">SignalField</h1>
+          <p id="deckSub" class="sub-line">Multi-stream speed, archive bundles &amp; link refresh</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="deckMain" class="c4-main"></main>
+
+    <footer class="c4-footer">
+      <div id="deckDots" class="c4-dots"></div>
+      <div id="deckActions" class="c4-actions"></div>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      const rootEl = document.getElementById("installerRoot");
+      const dragDeck = document.getElementById("dragDeck");
+      const titleEl = document.getElementById("deckTitle");
+      const subEl = document.getElementById("deckSub");
+      const mainEl = document.getElementById("deckMain");
+      const dotsEl = document.getElementById("deckDots");
+      const actionsEl = document.getElementById("deckActions");
+      const closeBtn = document.getElementById("closeBtn");
+      const minBtn = document.getElementById("minBtn");
+      const canvas = document.getElementById("waveCanvas");
+
+      const state = {
+        step: 1,
+        path: "%LOCALAPPDATA%\\SignalField",
+        desktopShortcut: true,
+        progress: 0,
+        status: "Extracting SignalField…",
+        error: "",
+      };
+
+      function post(msg) {
+        if (window.ipc && typeof window.ipc.postMessage === "function") {
+          window.ipc.postMessage(JSON.stringify(msg));
+        }
+      }
+
+      function esc(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function render() {
+        const s = state.step;
+        rootEl.dataset.step = String(s);
+        closeBtn.disabled = s === 3 && !state.error;
+
+        titleEl.textContent = s === 4 ? "SignalField is ready" : "SignalField";
+        if (s === 3) {
+          subEl.textContent = state.path;
+          subEl.title = state.path;
+        } else {
+          subEl.textContent = "Multi-stream speed, archive bundles & link refresh";
+          subEl.removeAttribute("title");
+        }
+
+        dotsEl.innerHTML = [1, 2, 3, 4]
+          .map((n) => `<span class="${s > n ? "is-done" : s === n ? "is-active" : ""}"></span>`)
+          .join("");
+
+        if (s === 1) {
+          mainEl.innerHTML = `
+            <div class="eyebrow">Main Features</div>
+            <p class="body-copy">Splits files across parallel streams for full speed, groups multi-part archives automatically, refreshes expired links without losing progress, and catches downloads from Chrome, Edge &amp; Firefox.</p>
+            <div class="c4-chips">
+              <span class="chip">Multi-Stream Speed</span>
+              <span class="chip">Multi-Part Bundles</span>
+              <span class="chip">Expired Link Refresh</span>
+              <span class="chip">Browser Extension Sync</span>
+            </div>
+          `;
+          actionsEl.innerHTML = `<button type="button" class="btn btn-primary" data-action="show-options">Next →</button>`;
+        } else if (s === 2) {
+          mainEl.innerHTML = `
+            <div class="path-box" title="${esc(state.path)}">
+              <span class="path-text">${esc(state.path)}</span>
+              <button type="button" class="btn btn-aqua btn-compact" data-action="change-path">Change…</button>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <strong>Create desktop shortcut</strong>
+                <small>Adds a Start Menu shortcut too</small>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                class="aero-switch"
+                aria-label="Create desktop shortcut"
+                aria-checked="${state.desktopShortcut ? "true" : "false"}"
+                data-action="toggle-shortcut"
+              ></button>
+            </div>
+            <div class="bridge-note">
+              <span>⚡</span>
+              <span>Chrome, Edge, Brave &amp; Firefox browser hooks configure automatically.</span>
+            </div>
+          `;
+          actionsEl.innerHTML = `
+            <button type="button" class="btn btn-ghost" data-action="show-welcome">← Back</button>
+            <button type="button" class="btn btn-primary" data-action="start-install">Install SignalField</button>
+          `;
+        } else if (s === 3) {
+          if (state.error) {
+            mainEl.innerHTML = `
+              <div class="eyebrow" style="color:#9f1239">Installation Paused</div>
+              <div class="error-callout" role="alert">${esc(state.error)}</div>
+            `;
+            actionsEl.innerHTML = `
+              <button type="button" class="btn btn-ghost" data-action="show-options">Install Options</button>
+              <button type="button" class="btn btn-primary" data-action="start-install">Retry</button>
+            `;
+          } else {
+            mainEl.innerHTML = `
+              <div class="eyebrow">Installing v{{APP_VERSION}}</div>
+              <div class="progress-wrap">
+                <div class="progress-head">
+                  <span class="progress-status" data-status>${esc(state.status)}</span>
+                  <span class="progress-pct" data-pct>${state.progress}%</span>
+                </div>
+                <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress}">
+                  <div class="progress-fill" data-fill style="transform: scaleX(${Math.max(0.02, state.progress / 100)})"></div>
+                </div>
+              </div>
+            `;
+            actionsEl.innerHTML = `<button type="button" class="btn btn-ghost" disabled>Installing…</button>`;
+          }
+        } else {
+          mainEl.innerHTML = `
+            <div class="eyebrow" style="color:#157a5b">Ready to Use</div>
+            <div class="ready-callout">
+              SignalField is installed. Install the browser extension and check the
+              <span class="pill-inline"><i></i>Connected</span>
+              pill in the top bar to send downloads straight from your browser.
+            </div>
+            <button type="button" class="sub-link-btn" data-action="open-folder">Open local extension folder</button>
+          `;
+          actionsEl.innerHTML = `
+            <button type="button" class="btn btn-aqua" data-action="launch-app">Launch SignalField</button>
+            <button type="button" class="btn btn-primary" data-action="get-extension">Get Chrome Extension</button>
+          `;
+        }
+      }
+
+      function updateProgressInPlace() {
+        const pctEl = mainEl.querySelector("[data-pct]");
+        if (state.step !== 3 || state.error || !pctEl) {
+          render();
+          return;
+        }
+        const statusEl = mainEl.querySelector("[data-status]");
+        const fillEl = mainEl.querySelector("[data-fill]");
+        pctEl.textContent = `${state.progress}%`;
+        if (statusEl) statusEl.textContent = state.status;
+        if (fillEl) fillEl.style.transform = `scaleX(${Math.max(0.02, state.progress / 100)})`;
+      }
+
+      // Horizontal 3-wave harmonic trails aligned with funnel grooves (clean dot-free blue/green motion)
+      let rafId = 0;
+      let lastFrame = 0;
+      const startTs = performance.now();
+      let smoothAmp = 0.42;
+      let smoothEmerald = 0;
+      const logoImg = document.querySelector(".c4-logo");
+
+      function drawWave(now) {
+        rafId = 0;
+        if (document.hidden) return;
+        if (lastFrame && now - lastFrame < 24) {
+          rafId = requestAnimationFrame(drawWave);
+          return;
+        }
+        lastFrame = now;
+
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width >= 10 && rect.height >= 10) {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const cw = Math.round(rect.width * dpr);
+          const ch = Math.round(rect.height * dpr);
+          if (canvas.width !== cw || canvas.height !== ch) {
+            canvas.width = cw;
+            canvas.height = ch;
+          }
+
+          const ctx = canvas.getContext("2d");
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          const w = rect.width;
+          const h = rect.height;
+          ctx.clearRect(0, 0, w, h);
+
+          const lRect = logoImg ? logoImg.getBoundingClientRect() : null;
+          const notches = lRect
+            ? [
+                { sx: (lRect.left - rect.left) + lRect.width * 0.81, by: (lRect.top - rect.top) + lRect.height * 0.305 },
+                { sx: (lRect.left - rect.left) + lRect.width * 0.75, by: (lRect.top - rect.top) + lRect.height * 0.402 },
+                { sx: (lRect.left - rect.left) + lRect.width * 0.69, by: (lRect.top - rect.top) + lRect.height * 0.508 },
+              ]
+            : [
+                { sx: 76, by: h * 0.46 },
+                { sx: 72, by: h * 0.54 },
+                { sx: 68, by: h * 0.62 },
+              ];
+
+          const textLeft = titleEl.getBoundingClientRect().left - rect.left;
+          const textRight = Math.max(
+            titleEl.getBoundingClientRect().right - rect.left,
+            subEl.getBoundingClientRect().right - rect.left
+          );
+          const textClearX = Math.min(w - 90, Math.max(245, textRight + 10));
+
+          const targetAmp = state.step === 3 && !state.error
+            ? 0.72 + (state.progress / 100) * 0.65
+            : state.step === 4
+              ? 0.45
+              : 0.42;
+          const targetEmerald = state.step === 4 ? 1 : 0;
+          smoothAmp += (targetAmp - smoothAmp) * 0.08;
+          smoothEmerald += (targetEmerald - smoothEmerald) * 0.08;
+
+          const t = (now - startTs) / 1000;
+          const amp = 5.5 + smoothAmp * 6.0;
+          const waveSpeed = state.step === 3 && !state.error ? 2.65 : 1.75;
+
+          notches.forEach(({ sx, by }, idx) => {
+            ctx.beginPath();
+            for (let x = sx; x <= w + 6; x += 6) {
+              const dx = x - sx;
+              const env = Math.min(1, Math.pow(dx / 130, 0.9));
+              const y = by + Math.sin(dx * 0.022 - t * waveSpeed - idx * 0.85) * amp * env;
+              if (x === sx) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
+
+            const span = Math.max(100, w - sx);
+            const grad = ctx.createLinearGradient(sx, 0, w, 0);
+            const rgb = smoothEmerald > 0.4 ? "24, 166, 124" : "22, 142, 176";
+            const peak = Math.max(0.24, 0.44 - idx * 0.06);
+            const tTextStart = Math.max(0.03, Math.min(0.25, (textLeft - sx - 4) / span));
+            const tClear = Math.min(0.82, Math.max(tTextStart + 0.12, (textClearX - sx) / span));
+            grad.addColorStop(0, `rgba(${rgb}, ${(peak * 0.72).toFixed(3)})`);
+            grad.addColorStop(tTextStart, `rgba(${rgb}, 0.045)`);
+            grad.addColorStop(tClear, `rgba(${rgb}, 0.045)`);
+            grad.addColorStop(Math.min(0.95, tClear + 0.14), `rgba(${rgb}, ${peak.toFixed(3)})`);
+            grad.addColorStop(1, `rgba(${rgb}, ${(peak * 0.80).toFixed(3)})`);
+
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = 2.0 - idx * 0.22;
+            ctx.stroke();
+          });
+        }
+
+        rafId = requestAnimationFrame(drawWave);
+      }
+
+      function ensureAnimation() {
+        if (!rafId && !document.hidden) {
+          lastFrame = 0;
+          rafId = requestAnimationFrame(drawWave);
+        }
+      }
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden && rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        } else if (!document.hidden) {
+          ensureAnimation();
+        }
+      });
+
+      dragDeck.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest("button")) return;
+        post({ cmd: "drag" });
+      });
+
+      minBtn.addEventListener("click", () => post({ cmd: "minimize" }));
+      closeBtn.addEventListener("click", () => post({ cmd: "close" }));
+
+      rootEl.addEventListener("click", (e) => {
+        const action = e.target.closest("[data-action]")?.dataset.action;
+        if (!action) return;
+        if (action === "show-options") {
+          state.error = "";
+          state.step = 2;
+          render();
+        } else if (action === "show-welcome") {
+          state.error = "";
+          state.step = 1;
+          render();
+        } else if (action === "change-path") {
+          post({ cmd: "browse-path", current: state.path });
+        } else if (action === "toggle-shortcut") {
+          state.desktopShortcut = !state.desktopShortcut;
+          render();
+        } else if (action === "start-install") {
+          state.error = "";
+          state.progress = 2;
+          state.status = "Extracting SignalField…";
+          state.step = 3;
+          render();
+          post({
+            cmd: "start-install",
+            path: state.path,
+            desktop_shortcut: state.desktopShortcut,
+          });
+        } else if (action === "get-extension") {
+          post({ cmd: "get-extension", path: state.path });
+        } else if (action === "open-folder") {
+          post({ cmd: "open-folder", path: state.path });
+        } else if (action === "launch-app") {
+          post({ cmd: "launch-app", path: state.path });
+        }
+      });
+
+      window.__sfInstaller = {
+        setPath(path) {
+          state.path = path;
+          if (state.step === 2 || state.step === 3) render();
+        },
+        setProgress(pct, status) {
+          state.step = 3;
+          state.error = "";
+          state.progress = pct;
+          state.status = status;
+          updateProgressInPlace();
+        },
+        setComplete(dir) {
+          state.path = dir;
+          state.error = "";
+          state.progress = 100;
+          state.step = 4;
+          render();
+        },
+        setError(msg) {
+          state.step = 3;
+          state.error = msg;
+          render();
+        },
+      };
+
+      render();
+      ensureAnimation();
+      post({ cmd: "ready" });
+    })();
+  </script>
+</body>
+</html>

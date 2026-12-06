@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="c4B1" x1="-30" y1="-98" x2="86" y2="-28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#09384a"/>
+      <stop offset="56%" stop-color="#187e99"/>
+      <stop offset="100%" stop-color="#69dff0"/>
+    </linearGradient>
+    <linearGradient id="c4B2" x1="-30" y1="-98" x2="86" y2="-28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0e5a72"/>
+      <stop offset="50%" stop-color="#28a9c4"/>
+      <stop offset="100%" stop-color="#a8f6ff"/>
+    </linearGradient>
+    <linearGradient id="c4B3" x1="-30" y1="-98" x2="86" y2="-28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1a7d8a"/>
+      <stop offset="48%" stop-color="#45c89c"/>
+      <stop offset="100%" stop-color="#c6ff9d"/>
+    </linearGradient>
+    <linearGradient id="c4Eye" x1="128" y1="98" x2="128" y2="158" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="45%" stop-color="#9cf2ff"/>
+      <stop offset="100%" stop-color="#3cd8b2"/>
+    </linearGradient>
+    <linearGradient id="c4Gloss" x1="-18" y1="-92" x2="62" y2="-48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="c4Shadow" x="-40" y="-40" width="336" height="336" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#09384a" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#c4Shadow)">
+    <!-- 3-Arm Clockwise Frutiger Aero Spiral Vortex Silhouette (0 / 120 / 240 deg) -->
+    <g transform="translate(128 128)">
+      <!-- Blade 1 (Top: Deep Teal -> Bright Cyan wave arm) -->
+      <g>
+        <path d="M -28 -32 C -26 -88 32 -112 78 -68 C 92 -54 92 -38 82 -28 C 58 -52 24 -58 -2 -44 C -14 -38 -22 -34 -28 -32 Z" fill="url(#c4B1)" stroke="#e6fcff" stroke-opacity="0.90" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M -18 -56 C 4 -90 48 -88 76 -48" stroke="#ffffff" stroke-opacity="0.68" stroke-width="2.4" stroke-linecap="round"/>
+      </g>
+
+      <!-- Blade 2 (Right-Bottom: Sky Aqua -> Ice Cyan stream arm) -->
+      <g transform="rotate(120)">
+        <path d="M -28 -32 C -26 -88 32 -112 78 -68 C 92 -54 92 -38 82 -28 C 58 -52 24 -58 -2 -44 C -14 -38 -22 -34 -28 -32 Z" fill="url(#c4B2)" stroke="#e6fcff" stroke-opacity="0.90" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M -18 -56 C 4 -90 48 -88 76 -48" stroke="#ffffff" stroke-opacity="0.72" stroke-width="2.4" stroke-linecap="round"/>
+      </g>
+
+      <!-- Blade 3 (Bottom-Left -> Left: Emerald Meadow acceleration arm) -->
+      <g transform="rotate(240)">
+        <path d="M -28 -32 C -26 -88 32 -112 78 -68 C 92 -54 92 -38 82 -28 C 58 -52 24 -58 -2 -44 C -14 -38 -22 -34 -28 -32 Z" fill="url(#c4B3)" stroke="#ecfff6" stroke-opacity="0.92" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M -18 -56 C 4 -90 48 -88 76 -48" stroke="#ffffff" stroke-opacity="0.70" stroke-width="2.4" stroke-linecap="round"/>
+      </g>
+    </g>
+
+    <!-- Glowing Liquid Glass Downward Download Core nestled in the eye of the vortex -->
+    <circle cx="128" cy="128" r="27" fill="url(#c4Eye)" stroke="#ffffff" stroke-width="2.6"/>
+    <path d="M128 113 L128 138 M118 130 L128 141 L138 130" stroke="#0c495e" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

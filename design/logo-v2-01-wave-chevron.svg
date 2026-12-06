@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="c1Bg" x1="36" y1="36" x2="216" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#093647"/>
+      <stop offset="46%" stop-color="#187792"/>
+      <stop offset="82%" stop-color="#48c4da"/>
+      <stop offset="100%" stop-color="#9cf2ff"/>
+    </linearGradient>
+    <linearGradient id="c1WingSheen" x1="128" y1="38" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.58"/>
+      <stop offset="65%" stop-color="#d8fbff" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="c1Core" x1="128" y1="126" x2="128" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9ef9b8" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.96"/>
+    </linearGradient>
+    <!-- Swept aerodynamic V-wing chevron silhouette: concave top notch, flared wings, sharp download apex -->
+    <clipPath id="c1Clip">
+      <path d="M128 84 C158 76 196 54 226 36 C238 29 242 44 232 68 L148 214 C138 232 118 232 108 214 L24 68 C14 44 18 29 30 36 C60 54 98 76 128 84 Z"/>
+    </clipPath>
+    <filter id="c1Shadow" x="-40" y="-40" width="336" height="336" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#09384a" flood-opacity="0.30"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#c1Shadow)">
+    <path d="M128 84 C158 76 196 54 226 36 C238 29 242 44 232 68 L148 214 C138 232 118 232 108 214 L24 68 C14 44 18 29 30 36 C60 54 98 76 128 84 Z" fill="url(#c1Bg)"/>
+
+    <g clip-path="url(#c1Clip)">
+      <!-- Cascading topographic depth terraces -->
+      <path d="M12 102 Q72 132 128 104 T244 102 L244 244 L12 244 Z" fill="#187a94" fill-opacity="0.50"/>
+      <path d="M24 134 Q78 164 128 138 T232 134 L232 244 L24 244 Z" fill="#32b1c9" fill-opacity="0.44"/>
+      <path d="M44 166 Q88 192 128 168 T212 166 L212 244 L44 244 Z" fill="#7cecf9" fill-opacity="0.42"/>
+
+      <!-- Crisp bright Aero topographic lines hugging the V-wing sweep -->
+      <path d="M18 76 Q74 114 128 96 T238 76" stroke="#dffcff" stroke-opacity="0.72" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M26 102 Q78 140 128 122 T230 102" stroke="#ffffff" stroke-opacity="0.88" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M44 132 Q88 166 128 148 T212 132" stroke="#ccfff2" stroke-opacity="0.90" stroke-width="3" stroke-linecap="round"/>
+
+      <!-- Upper glossy Aero catchlight along swept wings -->
+      <path d="M20 40 C58 64 98 84 128 90 C158 84 198 64 236 40 C226 68 182 108 128 114 C74 108 30 68 20 40 Z" fill="url(#c1WingSheen)"/>
+
+      <!-- Sculpted emerald-white inner download chevron jewel at apex -->
+      <path d="M92 168 L128 228 L164 168 L128 188 Z" fill="url(#c1Core)"/>
+    </g>
+
+    <path d="M128 84 C158 76 196 54 226 36 C238 29 242 44 232 68 L148 214 C138 232 118 232 108 214 L24 68 C14 44 18 29 30 36 C60 54 98 76 128 84 Z" stroke="#e8fdff" stroke-opacity="0.88" stroke-width="2.2" stroke-linejoin="round"/>
+  </g>
+</svg>

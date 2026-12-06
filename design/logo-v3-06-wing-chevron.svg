@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="g6" x1="28" y1="36" x2="228" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b5068"/>
+      <stop offset="56%" stop-color="#1c93b0"/>
+      <stop offset="100%" stop-color="#3cd7b2"/>
+    </linearGradient>
+    <mask id="m6">
+      <rect width="256" height="256" fill="#fff"/>
+      <!-- Clean inner V-wave ribbon slice emphasizing downward motion -->
+      <path d="M 60 88 L 128 134 L 196 88" stroke="#000" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </mask>
+  </defs>
+  <!-- 6. Swept Wing Chevron: Aerodynamic downward chevron silhouette carved with a parallel signal V-slit -->
+  <path mask="url(#m6)" fill="url(#g6)" d="M 128 84 C 160 74 196 54 224 38 C 235 31 241 44 231 66 L 144 218 C 136 232 120 232 112 218 L 25 66 C 15 44 21 31 32 38 C 60 54 96 74 128 84 Z"/>
+</svg>

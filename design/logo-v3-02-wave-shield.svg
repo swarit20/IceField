@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="g2" x1="36" y1="36" x2="220" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b4e66"/>
+      <stop offset="55%" stop-color="#1a8fa8"/>
+      <stop offset="100%" stop-color="#40d4b0"/>
+    </linearGradient>
+    <mask id="m2">
+      <rect width="256" height="256" fill="#fff"/>
+      <!-- Clean bold downward arrow cutout -->
+      <path d="M 128 84 L 128 164" stroke="#000" stroke-width="22" stroke-linecap="round"/>
+      <path d="M 88 134 L 128 174 L 168 134" stroke="#000" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </mask>
+  </defs>
+  <!-- 2. Wave-Crest Shield: Solid shield topped by an organic flowing SignalField crest (one piece) -->
+  <path mask="url(#m2)" fill="url(#g2)" d="M 36 74 C 66 30 106 72 146 46 C 176 26 206 36 220 56 L 220 128 C 220 176 178 206 138 228 C 132 232 124 232 118 228 C 78 206 36 176 36 128 Z"/>
+</svg>

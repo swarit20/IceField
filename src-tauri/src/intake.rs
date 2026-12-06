@@ -1,0 +1,479 @@
+use crate::engine::{
+    http::{parse_url, Probe, Session},
+    intake::{self, Collision, Outcome, Request},
+    Engine,
+};
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
+};
+use swiftfetch_bridge::{Offer, Status};
+use tauri::{Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_notification::NotificationExt;
+use tokio::sync::mpsc::UnboundedSender;
+
+#[derive(Default)]
+pub struct Drafts {
+    next: AtomicU64,
+    windows: Mutex<HashMap<String, Draft>>,
+}
+struct Draft {
+    initial: String,
+    owned: bool,
+    interactive: bool,
+    confirmation: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
+    offer: Option<Offer>,
+    browser: Option<UnboundedSender<Status>>,
+    session: Session,
+    checked: Option<CheckedLink>,
+    inspection: u64,
+    accepted: Option<(i64, bool)>,
+}
+
+struct CheckedLink {
+    entered_url: String,
+    download_url: String,
+    probe: Probe,
+    session: Session,
+}
+impl Drafts {
+    pub fn finish_session(&self, label: &str, result: Result<(), String>) {
+        if let Some(confirm) = self
+            .windows
+            .lock()
+            .unwrap()
+            .get_mut(label)
+            .and_then(|d| d.confirmation.take())
+        {
+            let _ = confirm.send(result);
+        }
+    }
+    pub fn discard(&self, label: &str) {
+        self.windows.lock().unwrap().remove(label);
+    }
+}
+pub async fn open(app: tauri::AppHandle, url: String, session: Session) -> Result<(), String> {
+    create(app, url, session, None, None, false, false)
+        .await
+        .map(|_| ())
+}
+pub async fn open_browser(
+    app: tauri::AppHandle,
+    offer: Offer,
+    tx: UnboundedSender<Status>,
+    owned: bool,
+    interactive: bool,
+) -> Result<String, String> {
+    let session = browser_session(&offer)?;
+    create(
+        app,
+        offer.url.clone(),
+        session,
+        Some(offer),
+        Some(tx),
+        owned,
+        interactive,
+    )
+    .await
+}
+fn browser_session(offer: &Offer) -> Result<Session,String> {
+    Ok(Session {
+        cookie: if offer.cookie.is_empty() {
+            None
+        } else {
+            Some(offer.cookie.parse().map_err(|_| "Invalid cookie")?)
+        },
+        referer: if offer.referrer.is_empty() {
+            None
+        } else {
+            Some(offer.referrer.parse().map_err(|_| "Invalid referrer")?)
+        },
+        agent: if offer.agent.is_empty() {
+            None
+        } else {
+            Some(offer.agent.parse().map_err(|_| "Invalid user agent")?)
+        },
+    })
+}
+
+pub async fn silent_capture(app:&tauri::AppHandle, offer:&Offer)->Result<(),String> {
+    let engine=app.state::<Engine>();
+    let session=browser_session(offer)?;
+    let (url,probe,session)=if crate::resolvers::is_landing_link(&offer.url) {
+        let (url,p,s)=crate::resolvers::resolve(&engine,&offer.url).await.map_err(|e|e.to_string())?;
+        (url.to_string(),p,s)
+    } else {
+        let p=engine.probe_browser(&offer.url,&session).await.map_err(|e|e.to_string())?;
+        (offer.url.clone(),p,session)
+    };
+    check_browser_file(offer,&probe)?;
+    let name=if crate::engine::valid_name(&offer.filename) {offer.filename.clone()} else {probe.name.clone()};
+    let request=Request {url,name,folder:app.path().download_dir().map_err(|e|e.to_string())?.join("SignalField"),category:"Auto".into(),connections:8,queued:false,size:probe.length,budget:None,sha256:None};
+    let result=intake::submit(&engine,&request,&probe,session.clone(),"check",None).await.map_err(|e|e.to_string())?;
+    if let Outcome::Duplicate{collision}=result {
+        let result=intake::submit(&engine,&request,&probe,session,"number",Some(&collision)).await.map_err(|e|e.to_string())?;
+        if !matches!(result,Outcome::Accepted{..}) { return Err("The destination changed during capture.".into()); }
+    }
+    if !app.webview_windows().is_empty() {
+        use tauri::Emitter;
+        let _ = app.emit("dashboard-changed", ());
+    }
+    Ok(())
+}
+
+async fn create(
+    app: tauri::AppHandle,
+    url: String,
+    session: Session,
+    offer: Option<Offer>,
+    browser: Option<UnboundedSender<Status>>,
+    owned: bool,
+    interactive: bool,
+) -> Result<String, String> {
+    if !url.is_empty() {
+        parse_url(&url).map_err(|e| e.to_string())?;
+    }
+    let drafts = app.state::<Drafts>();
+    let label = format!("intake-{}", drafts.next.fetch_add(1, Ordering::Relaxed));
+    drafts.windows.lock().unwrap().insert(
+        label.clone(),
+        Draft {
+            initial: url,
+            owned,
+            interactive,
+            confirmation: None,
+            offer,
+            browser,
+            session,
+            checked: None,
+            inspection: 0,
+            accepted: None,
+        },
+    );
+    let mut builder =
+        WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html?intake=1".into()))
+            .title("SignalField · New download")
+            .inner_size(500., 640.)
+            .min_inner_size(390., 168.)
+            .center()
+            .always_on_top(true)
+            .decorations(false)
+            .resizable(false)
+            .transparent(true)
+            .shadow(false)
+            .visible(false);
+    if let Some(profile) = crate::webview_profile(&app) {
+        builder = builder.data_directory(profile);
+    }
+    if let Err(e) = builder.build() {
+        drafts.discard(&label);
+        return Err(e.to_string());
+    }
+    Ok(label)
+}
+#[tauri::command]
+pub async fn open_intake(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    open(app, url, Session::default()).await
+}
+#[derive(Serialize)]
+pub struct Seed {
+    browser: bool,
+    held: bool,
+    browser_session: bool,
+    filename: Option<String>,
+    url: String,
+    folder: PathBuf,
+}
+#[tauri::command]
+pub fn intake_seed(window: WebviewWindow, drafts: State<Drafts>) -> Result<Seed, String> {
+    let folder = window
+        .path()
+        .download_dir()
+        .map_err(|e| e.to_string())?
+        .join("SignalField");
+    let map = drafts.windows.lock().unwrap();
+    let draft = map
+        .get(window.label())
+        .ok_or("Download window has expired")?;
+    Ok(Seed {
+        url: draft.initial.clone(),
+        browser: draft.offer.is_some(),
+        held: draft.offer.is_some() && !draft.owned,
+        browser_session: draft.interactive,
+        filename: draft.offer.as_ref().and_then(|o| {
+            if !o.filename.is_empty() {
+                return Some(o.filename.clone());
+            }
+            let link = parse_url(&o.url).ok()?;
+            let name = link.path_segments()?.next_back()?;
+            (!name.is_empty()).then(|| {
+                percent_encoding::percent_decode_str(name)
+                    .decode_utf8_lossy()
+                    .into_owned()
+            })
+        }),
+        folder,
+    })
+}
+#[derive(Serialize)]
+pub struct Info {
+    package_part: Option<(i64, String)>,
+    name: String,
+    size: Option<i64>,
+    resumable: bool,
+    can_split: bool,
+}
+fn check_browser_file(offer: &Offer, probe: &Probe) -> Result<(), String> {
+    let web_page = |mime: &str| matches!(mime, "text/html" | "application/xhtml+xml");
+    let filename = offer.filename.to_ascii_lowercase();
+    let expects_page = web_page(&offer.mime.to_ascii_lowercase())
+        || (offer.mime.is_empty()
+            && [".html", ".htm", ".xhtml"]
+                .iter()
+                .any(|ext| filename.ends_with(ext)));
+    if probe.mime.as_deref().is_some_and(web_page) && !expects_page {
+        return Err(
+            "The site sent SignalField a web page. The file may require your browser sign-in."
+                .into(),
+        );
+    }
+    if let Some((expected, actual)) = offer.size.zip(probe.length).filter(|(a, b)| a != b) {
+        return Err(format!(
+            "The browser reported {expected} bytes. The site offered SignalField {actual} bytes."
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_offers_distinguish_a_login_page_from_an_html_attachment() {
+        let mut offer = Offer {
+            silent: false,
+            url: "https://example.test/course/file".into(),
+            filename: "handout.pdf".into(),
+            size: Some(500),
+            mime: "application/pdf".into(),
+            referrer: String::new(),
+            agent: String::new(),
+            cookie: String::new(),
+        };
+        let mut probe = Probe {
+            length: Some(500),
+            mime: Some("text/html".into()),
+            name: "file".into(),
+            header_filename: false,
+            etag: None,
+            modified: None,
+            ranges: false,
+            repr_sha256: None,
+            open_ended: false,
+        };
+        assert!(check_browser_file(&offer, &probe)
+            .unwrap_err()
+            .contains("sign-in"));
+        offer.mime.clear();
+        assert!(check_browser_file(&offer, &probe).is_err());
+        offer.filename = "handout.html".into();
+        assert!(check_browser_file(&offer, &probe).is_ok());
+        probe.length = Some(123);
+        assert!(check_browser_file(&offer, &probe)
+            .unwrap_err()
+            .contains("123 bytes"));
+    }
+}
+#[tauri::command]
+pub async fn inspect_link(
+    window: WebviewWindow,
+    e: State<'_, Engine>,
+    drafts: State<'_, Drafts>,
+    url: String,
+) -> Result<Info, String> {
+    let (session, browser, inspection) = {
+        let mut map = drafts.windows.lock().unwrap();
+        let d = map
+            .get_mut(window.label())
+            .ok_or("Download window has expired")?;
+        d.inspection = d.inspection.wrapping_add(1);
+        d.checked = None;
+        if d.initial == url {
+            (d.session.clone(), d.offer.is_some(), d.inspection)
+        } else {
+            (Session::default(), false, d.inspection)
+        }
+    };
+    let resolve_direct = !browser && parse_url(&url).is_ok_and(|url| url.host_str() == Some("dl.fuckingfast.co"));
+    let (download_url, mut probe, session) = if crate::resolvers::is_landing_link(&url) || resolve_direct {
+        let (direct, probe, session) = crate::resolvers::resolve(&e, &url).await
+            .map_err(|e| format!("{e:#}"))?;
+        (direct.to_string(), probe, session)
+    } else {
+        let probe = if browser {
+            e.probe_browser(&url, &session).await
+        } else {
+            e.probe(&url, &session).await
+        }.map_err(|e| format!("{e:#}"))?;
+        (url.clone(), probe, session)
+    };
+    {
+        let map = drafts.windows.lock().unwrap();
+        if let Some(d) = map.get(window.label()).filter(|d| d.initial == url) {
+            if let Some(o) = &d.offer {
+                check_browser_file(o, &probe)?;
+                if crate::engine::valid_name(&o.filename) {
+                    probe.name = o.filename.clone()
+                }
+            }
+        }
+    }
+    let info = Info {
+        package_part: crate::packages::failed_part(&e, &probe.name).await.map_err(|e| e.to_string())?,
+        name: probe.name.clone(),
+        size: probe.length,
+        resumable: probe.ranges
+            && probe.length.is_some()
+            && (probe.validator().is_some() || probe.repr_sha256.is_some()),
+        can_split: probe.ranges && probe.length.is_some(),
+    };
+    if let Some(d) = drafts.windows.lock().unwrap().get_mut(window.label()).filter(|d| d.inspection == inspection) {
+        d.checked = Some(CheckedLink { entered_url: url, download_url, probe, session });
+    }
+    Ok(info)
+}
+#[tauri::command]
+pub async fn accept_intake(
+    window: WebviewWindow,
+    e: State<'_, Engine>,
+    drafts: State<'_, Drafts>,
+    mut request: Request,
+    choice: String,
+    review: Option<Collision>,
+) -> Result<Outcome, String> {
+    let (probe, session) = {
+        let map = drafts.windows.lock().unwrap();
+        let d = map
+            .get(window.label())
+            .ok_or("Download window has expired")?;
+        if let Some((id, started)) = d.accepted {
+            return Ok(Outcome::Accepted { id, started });
+        }
+        let checked = d.checked.as_ref().ok_or("Inspect the link first")?;
+        if checked.entered_url != request.url {
+            return Err("The URL changed. Inspect the link again.".into());
+        }
+        request.url.clone_from(&checked.download_url);
+        (checked.probe.clone(), checked.session.clone())
+    };
+    let result = if let Some(part) = choice.strip_prefix("package:") {
+        let id = crate::packages::repair_part(&e, part.parse().map_err(|_| "Invalid part")?, &request.url, &probe, session)
+            .await.map_err(|e| format!("{e:#}"))?;
+        Outcome::Accepted { id, started: false }
+    } else { intake::submit(&e, &request, &probe, session, &choice, review.as_ref())
+        .await
+        .map_err(|e| format!("{e:#}"))? };
+    if let Outcome::Accepted { id, started } = result {
+        if let Some(d) = drafts.windows.lock().unwrap().get_mut(window.label()) {
+            d.accepted = Some((id, started));
+            if let Some(tx) = d.browser.take() {
+                let _ = tx.send(Status::Claimed);
+            }
+        }
+        if !window.app_handle().webview_windows().is_empty() {
+            use tauri::Emitter;
+            let _ = window.app_handle().emit("dashboard-changed", ());
+        }
+        if started {
+            if let Err(reason) = crate::dashboard::open_hud(window.app_handle().clone(), id).await {
+                let _ = window
+                    .notification()
+                    .builder()
+                    .title("Download started")
+                    .body(reason)
+                    .show();
+            }
+        }
+    }
+    Ok(result)
+}
+#[tauri::command]
+pub async fn pick_save_folder() -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(||->Result<Option<String>,String>{
+        use std::process::Command;
+        #[cfg(windows)]
+        let result={
+            use std::os::windows::process::CommandExt;
+            let ps=PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows system folder unavailable")?).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+            Command::new(ps).creation_flags(0x08000000).args(["-NoProfile","-STA","-Command",
+                "Add-Type -AssemblyName System.Windows.Forms; $w=New-Object Windows.Forms.Form; $w.TopMost=$true; $d=New-Object Windows.Forms.FolderBrowserDialog; try { if($d.ShowDialog($w) -eq 'OK'){[Console]::OutputEncoding=New-Object Text.UTF8Encoding($false);[Console]::Write($d.SelectedPath)} } finally {$d.Dispose();$w.Dispose()}"]).output()
+        };
+        #[cfg(target_os="macos")]let result=Command::new("/usr/bin/osascript").args(["-e","try","-e","POSIX path of (choose folder)","-e","on error number -128","-e","return \"\"","-e","end try"]).output();
+        #[cfg(target_os="linux")]let result=Command::new("zenity").args(["--file-selection","--directory"]).output().or_else(|_|Command::new("kdialog").arg("--getexistingdirectory").output());
+        let out=result.map_err(|_|"Folder picker unavailable. Enter the folder path directly.".to_string())?;
+        if !out.status.success(){if out.status.code()==Some(1){return Ok(None)}return Err("Folder picker could not open".into())}
+        let path=String::from_utf8(out.stdout).map_err(|e|e.to_string())?.trim_end_matches(['\r','\n']).to_owned();
+        Ok((!path.is_empty()).then_some(path))
+    }).await.map_err(|e|e.to_string())?
+}
+
+#[tauri::command]
+pub fn browser_presented(window: WebviewWindow, drafts: State<Drafts>) {
+    if let Some(tx) = drafts
+        .windows
+        .lock()
+        .unwrap()
+        .get(window.label())
+        .and_then(|d| d.browser.as_ref())
+    {
+        let _ = tx.send(Status::Presented);
+    }
+}
+#[tauri::command]
+pub async fn finish_browser_intake(
+    window: WebviewWindow,
+    drafts: State<'_, Drafts>,
+    cancel: bool,
+) -> Result<(), String> {
+    let wait = {
+        let mut map = drafts.windows.lock().unwrap();
+        let draft = map
+            .get_mut(window.label())
+            .ok_or("Download window expired")?;
+        if cancel || !draft.interactive {
+            if let Some(tx) = draft.browser.take() {
+                let _ = tx.send(if cancel {
+                    Status::Cancelled
+                } else {
+                    Status::Browser
+                });
+            }
+            return Ok(());
+        }
+        if draft.confirmation.is_some() {
+            return Err("Waiting for the browser".into());
+        }
+        let (confirm, wait) = tokio::sync::oneshot::channel();
+        draft
+            .browser
+            .as_ref()
+            .ok_or("The browser has disconnected")?
+            .send(Status::Browser)
+            .map_err(|_| "The browser has disconnected. Reopen the original link.")?;
+        draft.confirmation = Some(confirm);
+        wait
+    };
+    match tokio::time::timeout(std::time::Duration::from_secs(19), wait).await {
+        Ok(Ok(result)) => result,
+        _ => {
+            drafts.finish_session(window.label(), Err("Browser disconnected".into()));
+            Err("Check your browser downloads. SignalField did not receive a confirmation.".into())
+        }
+    }
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="g8" x1="32" y1="24" x2="224" y2="234" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b4f67"/>
+      <stop offset="56%" stop-color="#1c93ae"/>
+      <stop offset="100%" stop-color="#3ed7b2"/>
+    </linearGradient>
+    <mask id="m8">
+      <rect width="256" height="256" fill="#fff"/>
+      <path d="M 80 96 Q 104 80 128 96 T 176 96" stroke="#000" stroke-width="13" stroke-linecap="round" fill="none"/>
+      <path d="M 102 152 L 128 178 L 154 152" stroke="#000" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </mask>
+  </defs>
+  <!-- 8. Signal Kite: Wide solid faceted kite silhouette with crisp interior wave & download chevron -->
+  <path mask="url(#m8)" fill="url(#g8)" d="M 128 24 L 222 104 C 228 109 226 119 218 123 L 186 138 L 138 228 C 134 236 122 236 118 228 L 70 138 L 38 123 C 30 119 28 109 34 104 Z"/>
+</svg>

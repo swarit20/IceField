@@ -1,0 +1,9 @@
+{
+  "name": "app.swiftfetch.ice",
+  "description": "SignalField desktop download bridge",
+  "path": "swiftfetch-native-host.exe",
+  "type": "stdio",
+  "allowed_extensions": [
+    "signalfield@signalfield.app"
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "identifier": "completed-file-actions",
+  "windows": ["complete-*"],
+  "permissions": ["opener:allow-open-path","opener:allow-reveal-item-in-dir"]
+}

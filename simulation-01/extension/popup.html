@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SignalField browser connection</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="ext-shell">
+      <header class="ext-header">
+        <img width="34" height="34" src="icon128.png" alt="" />
+        <div class="ext-brand">
+          <strong>SignalField</strong>
+          <small>Browser extension</small>
+        </div>
+        <button type="button" id="connPill" class="conn-pill" title="Re-check connection">
+          <i class="conn-dot" aria-hidden="true"></i>
+          <span id="connText">Checking…</span>
+        </button>
+      </header>
+
+      <div class="ext-tabs-row">
+        <div class="droplet-tabs" role="tablist" aria-label="Extension sections">
+          <button
+            type="button"
+            class="droplet-tab-btn is-selected"
+            data-ext-tab="capture"
+            role="tab"
+            aria-selected="true"
+          >
+            <span>Capture</span>
+          </button>
+          <button
+            type="button"
+            class="droplet-tab-btn"
+            data-ext-tab="exceptions"
+            role="tab"
+            aria-selected="false"
+          >
+            <span>Exceptions</span>
+          </button>
+        </div>
+        <span class="ext-jelly-pill ver-pill">v0.5.10</span>
+      </div>
+
+      <div id="extTabCapture" class="tab-pane">
+        <div class="toggles-stack">
+          <label class="toggle">
+            <span>Capture downloads</span>
+            <input id="enabled" type="checkbox" role="switch" />
+          </label>
+          <label class="toggle">
+            <span>Silent auto-queue <small>(skip confirmation window)</small></span>
+            <input id="silent" type="checkbox" role="switch" />
+          </label>
+        </div>
+
+        <section class="glass-card">
+          <div class="card-head">
+            <span class="field-title">File extensions</span>
+          </div>
+          <div id="extChips" class="chip-grid" role="group" aria-label="File extensions">
+            <button type="button" data-ext="All" class="ext-chip">All</button>
+            <button type="button" data-ext="Archives" class="ext-chip">Archives</button>
+            <button type="button" data-ext="Installers" class="ext-chip">Installers</button>
+            <button type="button" data-ext="Media" class="ext-chip">Media</button>
+            <button type="button" data-ext="Custom" class="ext-chip">Custom</button>
+          </div>
+          <div id="customExtRow" class="custom-ext-row" hidden>
+            <input
+              id="extensions"
+              type="text"
+              aria-label="Custom file extensions" placeholder="e.g. rar, zip, 7z, iso"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="size-block">
+            <div class="card-head">
+              <label for="min" class="field-title">Minimum size</label>
+            </div>
+            <div id="sizeChips" class="chip-grid size-chips" role="group" aria-label="Minimum size presets">
+              <button type="button" class="ext-chip ext-jelly-pill" data-size="0"><span>Any</span></button>
+              <button type="button" class="ext-chip ext-jelly-pill" data-size="5"><span>5 MB</span></button>
+              <button type="button" class="ext-chip ext-jelly-pill" data-size="25"><span>25 MB</span></button>
+              <button type="button" class="ext-chip ext-jelly-pill" data-size="100"><span>100 MB</span></button>
+              <button type="button" class="ext-chip" data-size="Custom">Custom</button>
+            </div>
+            <div id="customSizeRow" class="size-input" hidden><input
+              type="number"
+              min="0"
+              max="1000000"
+              step="any"
+              id="min"
+              placeholder="0"
+            /><span>MB</span></div>
+          </div>
+        </section>
+      </div>
+
+      <div id="extTabExceptions" class="tab-pane" hidden>
+        <section class="glass-card">
+          <div class="card-head">
+            <span class="field-title">Ignored sites <small>(keep in browser)</small></span>
+            <button id="learnMoreBtn" type="button" class="link-chip ext-jelly-pill" aria-expanded="false">? Help</button>
+          </div>
+          <div id="learnMoreBox" class="learn-more-box" hidden>
+            <p><strong>Ignored sites:</strong> Downloads from selected domains stay in your browser.</p>
+            <p><strong>Excluded types:</strong> Skipped automatically; right-click any link to send it manually.</p>
+          </div>
+          <div id="sitePresetChips" class="chip-grid" role="group" aria-label="Ignored site presets">
+            <button type="button" class="ext-chip ext-jelly-pill" data-site="docs.google.com"><span>docs.google.com</span></button>
+            <button type="button" class="ext-chip ext-jelly-pill" data-site="drive.google.com"><span>drive.google.com</span></button>
+            <button type="button" class="ext-chip ext-jelly-pill" data-site="github.com"><span>github.com</span></button>
+          </div>
+          <input id="ignoredSites" type="text" placeholder="Add custom domains, e.g. docs.google.com" autocomplete="off" />
+        </section>
+
+        <section class="glass-card">
+          <div class="card-head">
+            <span class="field-title">Excluded file types <small>(skip auto-capture)</small></span>
+          </div>
+          <div id="exclPresetChips" class="chip-grid" role="group" aria-label="Excluded file type presets">
+            <button type="button" class="ext-chip ext-jelly-pill" data-ex="log"><span>log</span></button>
+            <button type="button" class="ext-chip ext-jelly-pill" data-ex="csv"><span>csv</span></button>
+            <button type="button" class="ext-chip ext-jelly-pill" data-ex="txt"><span>txt</span></button>
+            <button type="button" class="ext-chip ext-jelly-pill" data-ex="json"><span>json</span></button>
+            <button type="button" class="ext-chip ext-jelly-pill" data-ex="torrent"><span>torrent</span></button>
+          </div>
+          <input id="excluded" type="text" placeholder="Custom skipped types, e.g. log, csv, txt" autocomplete="off" />
+        </section>
+      </div>
+
+      <footer class="ext-footer">
+        <span><kbd>Alt</kbd> + <kbd>Click</kbd> to download in browser</span>
+        <span id="saved" role="status"></span>
+      </footer>
+      <div id="notice" class="notice" hidden><span id="result" role="status"></span><button type="button" id="dismiss" aria-label="Dismiss notice">×</button></div>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

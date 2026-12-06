@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="g9" x1="38" y1="36" x2="210" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b5068"/>
+      <stop offset="52%" stop-color="#1c92ae"/>
+      <stop offset="100%" stop-color="#3ad6b0"/>
+    </linearGradient>
+  </defs>
+  <!-- 9. Signal Stream Arrow: Diagonal sweeping wave crest turning straight down into a centered download arrow -->
+  <path fill="url(#g9)" d="M 48 64 C 78 36 126 32 162 46 C 194 58 206 90 176 112 C 160 124 152 132 152 142 L 152 154 L 184 154 C 195 154 200 166 192 174 L 138 228 C 132 234 124 234 118 228 L 64 174 C 56 166 61 154 72 154 L 104 154 L 104 128 C 104 108 118 98 134 86 C 118 82 94 84 74 96 C 58 105 40 94 42 78 C 43 72 45 68 48 64 Z"/>
+</svg>

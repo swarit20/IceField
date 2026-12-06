@@ -1,0 +1,1997 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignalField — 4 Creative Installer Concepts</title>
+  <style>
+    :root {
+      --ink: #0c3144;
+      --ink-soft: #3c6276;
+      --teal-deep: #0b3a4a;
+      --teal-mid: #1a7c96;
+      --cyan: #3ab9cf;
+      --sans: "Segoe UI Variable", "Segoe UI", "Inter", system-ui, sans-serif;
+      --mono: "Cascadia Mono", Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: var(--sans);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+      background:
+        radial-gradient(circle at 12% 8%, rgba(255, 255, 255, 0.94) 0%, transparent 45%),
+        radial-gradient(circle at 90% 92%, rgba(164, 228, 174, 0.40) 0%, transparent 52%),
+        linear-gradient(142deg, #c6e4f2 0%, #e4f4fa 46%, #e1f4ec 100%);
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 18px 20px 30px;
+      gap: 18px;
+    }
+
+    /* Simulation Controls Bar (outside simulated installer window) */
+    .preview-bar {
+      width: 100%;
+      max-width: 1180px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      padding: 10px 14px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid rgba(114, 172, 198, 0.34);
+      box-shadow: 0 10px 26px rgba(12, 62, 86, 0.12);
+    }
+
+    .preview-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .preview-label {
+      font: 700 10px var(--mono);
+      letter-spacing: 0.9px;
+      text-transform: uppercase;
+      color: var(--ink-soft);
+      margin-right: 4px;
+    }
+
+    .sw-btn {
+      appearance: none;
+      border: 1px solid rgba(94, 162, 190, 0.34);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font: 600 11.5px var(--sans);
+      color: #164961;
+      background: linear-gradient(to bottom, #ffffff, #eaf6fb);
+      cursor: pointer;
+      transition: transform 140ms ease, background 150ms ease, border-color 150ms ease;
+    }
+
+    .sw-btn:hover {
+      border-color: rgba(24, 126, 152, 0.58);
+      transform: translateY(-1px);
+    }
+
+    .sw-btn.is-active {
+      color: #083345;
+      border-color: rgba(26, 134, 164, 0.78);
+      background: linear-gradient(to bottom, #effcff, #c8ecf6);
+      box-shadow: inset 0 1px 0 #ffffff, 0 3px 9px rgba(17, 88, 118, 0.14);
+    }
+
+    .sw-btn.is-demo.is-active {
+      color: #10421b;
+      border-color: rgba(74, 166, 92, 0.78);
+      background: linear-gradient(to bottom, #f4ffec, #d3f3c4);
+    }
+
+    .stage-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      width: 100%;
+      gap: 12px;
+    }
+
+    .all-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, auto));
+      gap: 20px;
+      justify-content: center;
+      align-items: start;
+      width: 100%;
+      max-width: 1180px;
+    }
+
+    .all-grid[hidden],
+    #installerFrame[hidden] {
+      display: none !important;
+    }
+
+    .grid-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.58);
+      border: 1px solid rgba(255, 255, 255, 0.90);
+      border-radius: 20px;
+      padding: 12px 14px 14px;
+      box-shadow: 0 10px 28px rgba(13, 56, 78, 0.08);
+    }
+
+    .grid-slot-head {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+    }
+
+    .grid-slot-title {
+      font: 700 12.5px var(--sans);
+      color: #133c50;
+      letter-spacing: -0.01em;
+    }
+
+    .grid-focus-btn {
+      appearance: none;
+      border: 1px solid rgba(94, 162, 190, 0.34);
+      border-radius: 999px;
+      background: #ffffff;
+      color: #185b74;
+      font: 600 10.5px var(--sans);
+      padding: 3px 10px;
+      cursor: pointer;
+    }
+    .grid-focus-btn:hover { background: #eaf7fc; }
+
+    @media (max-width: 1200px) {
+      .all-grid { grid-template-columns: 1fr; }
+    }
+
+    .stage-caption {
+      font: 600 11px var(--mono);
+      color: #1d4a60;
+      background: rgba(255, 255, 255, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      padding: 5px 13px;
+      border-radius: 999px;
+    }
+
+    /* Frameless Simulated Window */
+    .installer-shell {
+      position: relative;
+      border-radius: 22px;
+      overflow: hidden;
+      border: 1.5px solid rgba(255, 255, 255, 0.96);
+      box-shadow:
+        0 24px 50px -14px rgba(9, 53, 75, 0.24),
+        0 6px 16px rgba(12, 74, 99, 0.10);
+      background: #f8fcfe;
+      transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1), height 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .installer-shell[data-concept="1"] { width: 560px; height: 410px; }
+    .installer-shell[data-concept="2"] { width: 568px; height: 404px; }
+    .installer-shell[data-concept="3"] { width: 528px; height: 444px; }
+    .installer-shell[data-concept="4"] { width: 568px; height: 412px; }
+
+    .installer-content {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Bare crisp transparent logo silhouette (never boxed) */
+    .logo-raw {
+      object-fit: contain;
+      display: block;
+      filter: drop-shadow(0 5px 10px rgba(11, 58, 78, 0.18));
+      pointer-events: none;
+    }
+
+    /* Custom Minimize / Close Controls */
+    .win-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      position: relative;
+      z-index: 6;
+    }
+
+    .win-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 1px solid rgba(90, 152, 178, 0.28);
+      background: linear-gradient(to bottom, rgba(255, 255, 255, 0.95), rgba(226, 245, 252, 0.85));
+      color: #265369;
+      display: grid;
+      place-items: center;
+      font: 700 12px/1 var(--sans);
+      cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+      transition: background 140ms ease, transform 120ms ease, color 140ms ease;
+    }
+
+    .win-btn:hover { background: #ffffff; color: #0b3a4a; transform: translateY(-0.5px); }
+    .win-btn.close:hover {
+      color: #9f1239;
+      border-color: rgba(225, 29, 72, 0.38);
+      background: linear-gradient(to bottom, #fff5f6, #ffe0e5);
+    }
+
+    /* Shared Crisp Buttons & Form Controls */
+    .btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 35px;
+      padding: 0 18px;
+      border-radius: 999px;
+      font: 600 12.5px var(--sans);
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 140ms ease, box-shadow 160ms ease;
+    }
+
+    .btn:active:not(:disabled) { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.45; cursor: default; }
+
+    .btn-primary {
+      color: #13380d;
+      border: 1px solid rgba(98, 159, 66, 0.78);
+      background: linear-gradient(
+        to bottom,
+        rgba(247, 255, 224, 0.96) 0%,
+        rgba(206, 241, 152, 0.92) 47%,
+        rgba(156, 214, 96, 0.90) 51%,
+        rgba(198, 237, 145, 0.96) 100%
+      );
+      box-shadow:
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
+        inset 0 -1px 2px rgba(72, 138, 32, 0.25),
+        0 6px 14px rgba(68, 132, 42, 0.20);
+    }
+
+    .btn-primary:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.03); }
+
+    .btn-aqua {
+      color: #0e3d52;
+      border: 1px solid rgba(94, 168, 196, 0.54);
+      background: linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.97) 0%,
+        rgba(224, 247, 254, 0.88) 47%,
+        rgba(192, 232, 247, 0.84) 51%,
+        rgba(232, 250, 255, 0.94) 100%
+      );
+      box-shadow:
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+        0 4px 10px rgba(16, 86, 118, 0.12);
+    }
+
+    .btn-aqua:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.02); }
+
+    .btn-ghost {
+      color: var(--ink-soft);
+      border: 1px solid rgba(86, 146, 174, 0.30);
+      background: rgba(255, 255, 255, 0.78);
+      height: 32px;
+      padding: 0 14px;
+      font-size: 12px;
+    }
+
+    .btn-ghost:hover:not(:disabled) { background: #ffffff; color: var(--ink); }
+
+    .btn-compact {
+      height: 28px;
+      padding: 0 12px;
+      font-size: 11.5px;
+    }
+
+    .eyebrow {
+      font: 700 9.5px var(--mono);
+      letter-spacing: 1.15px;
+      text-transform: uppercase;
+      color: #16728c;
+      margin-bottom: 4px;
+    }
+
+    .h1-title {
+      margin: 0 0 6px;
+      font-size: 21px;
+      font-weight: 760;
+      letter-spacing: -0.025em;
+      color: #0c3144;
+      line-height: 1.16;
+    }
+
+    .body-copy {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: #3a6073;
+    }
+
+    .path-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px 6px 11px;
+      border-radius: 13px;
+      background: linear-gradient(to bottom, #ffffff, #eff8fc);
+      border: 1px solid rgba(98, 166, 194, 0.42);
+    }
+
+    .path-text {
+      flex: 1;
+      min-width: 0;
+      font: 500 11px var(--mono);
+      color: #124359;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 11px;
+      border-radius: 13px;
+      background: rgba(255, 255, 255, 0.78);
+      border: 1px solid rgba(112, 174, 200, 0.30);
+    }
+
+    .toggle-row strong { display: block; font-size: 12px; font-weight: 620; color: #113a4f; }
+    .toggle-row small { display: block; font-size: 10.5px; color: #466c80; }
+
+    .aero-switch {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      flex: none;
+      border-radius: 999px;
+      border: 1px solid rgba(84, 148, 172, 0.48);
+      background: linear-gradient(to bottom, #c5dbe4, #e1eff5);
+      cursor: pointer;
+      padding: 0;
+      box-shadow: inset 0 1px 3px rgba(18, 62, 82, 0.18);
+      transition: background 180ms ease, border-color 180ms ease;
+    }
+
+    .aero-switch[aria-checked="true"] {
+      border-color: rgba(84, 152, 54, 0.72);
+      background: linear-gradient(to bottom, #b7e97a, #64b644);
+    }
+
+    .aero-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: linear-gradient(to bottom, #ffffff, #e8f5fa);
+      box-shadow: 0 1px 4px rgba(10, 45, 62, 0.28);
+      transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .aero-switch[aria-checked="true"]::after { transform: translateX(18px); }
+
+    .bridge-note {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10.8px;
+      line-height: 1.38;
+      color: #2f5a70;
+      padding: 7px 10px;
+      border-radius: 11px;
+      background: rgba(214, 244, 250, 0.62);
+      border: 1px solid rgba(92, 168, 192, 0.28);
+    }
+
+    .progress-wrap { display: grid; gap: 7px; width: 100%; }
+    .progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .progress-status { font-size: 12.5px; font-weight: 600; color: #13445b; }
+    .progress-pct { font: 700 18px var(--mono); font-variant-numeric: tabular-nums; color: #0c4d66; }
+
+    .progress-track {
+      position: relative;
+      height: 13px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: linear-gradient(to bottom, #bed8e2, #def0f5 55%, #f3fbfd);
+      border: 1px solid rgba(84, 152, 178, 0.44);
+      box-shadow: inset 0 1.5px 3px rgba(15, 64, 86, 0.16);
+    }
+
+    .progress-fill {
+      position: relative;
+      height: 100%;
+      width: 100%;
+      transform-origin: left center;
+      border-radius: 999px;
+      background:
+        linear-gradient(to bottom, rgba(244, 255, 224, 0.88) 0%, rgba(198, 244, 148, 0.54) 44%, transparent 50%, rgba(42, 148, 86, 0.18) 70%, rgba(235, 255, 198, 0.56) 100%),
+        linear-gradient(90deg, #1b938c 0%, #44b86b 56%, #88d642 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      will-change: transform;
+      overflow: hidden;
+    }
+
+    .progress-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(108deg, transparent 20%, rgba(255, 255, 255, 0.62) 48%, rgba(255, 255, 255, 0.14) 56%, transparent 74%);
+      animation: sheenSweep 2.2s ease-in-out infinite;
+    }
+
+    @keyframes sheenSweep {
+      0% { transform: translateX(-110%); }
+      85%, 100% { transform: translateX(110%); }
+    }
+
+    .ready-callout {
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: linear-gradient(145deg, rgba(242, 255, 248, 0.95), rgba(226, 249, 244, 0.92));
+      border: 1px solid rgba(72, 168, 124, 0.38);
+      font-size: 12px;
+      line-height: 1.5;
+      color: #16493a;
+      text-align: left;
+    }
+
+    .pill-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font: 650 11px var(--sans);
+      color: #164924;
+      background: linear-gradient(to bottom, #f2ffe2, #ccf2a2);
+      border: 1px solid rgba(98, 165, 68, 0.56);
+    }
+
+    .pill-inline i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #3eb52e;
+      display: inline-block;
+    }
+
+    .toast-note {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 40;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font: 600 11px var(--sans);
+      color: #0d3a4b;
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid rgba(84, 162, 190, 0.52);
+      box-shadow: 0 10px 24px rgba(10, 56, 78, 0.18);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 180ms ease;
+    }
+    .toast-note.is-shown { opacity: 1; }
+
+    /* =====================================================================
+       CONCEPT 1: HORIZON TIDE
+       Light pearl upper hero so the funnel logo has 100% contrast + bottom ocean tide
+       ===================================================================== */
+    .c1-root {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(180deg, #ffffff 0%, #f1f9fd 64%, #dff1f9 100%);
+      overflow: hidden;
+    }
+
+    .c1-canvas {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      height: 155px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .c1-top {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 16px 4px 18px;
+    }
+
+    .c1-badge {
+      font: 600 10px var(--mono);
+      color: #19607a;
+      background: #f0f8fc;
+      border: 1px solid rgba(98, 166, 194, 0.34);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+
+    .c1-main {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      padding: 8px 26px 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    .c1-hero-row {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .c1-logo {
+      width: 78px;
+      height: 78px;
+      flex: none;
+    }
+
+    .c1-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      font: 600 10.5px var(--sans);
+      color: #15536b;
+      background: rgba(255, 255, 255, 0.90);
+      border: 1px solid rgba(104, 174, 200, 0.36);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .c1-footer {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 20px 16px;
+    }
+
+    .c1-foot-note {
+      font: 600 11px var(--sans);
+      color: #f6feff;
+      background: rgba(10, 56, 74, 0.42);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      padding: 4px 10px;
+      border-radius: 999px;
+      text-shadow: 0 1px 2px rgba(6, 40, 56, 0.45);
+    }
+
+    .c1-foot-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+    }
+
+    .c1-footer .btn-ghost {
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.45);
+      background: rgba(11, 56, 74, 0.46);
+    }
+
+    .c1-footer .btn-ghost:hover:not(:disabled) {
+      background: rgba(11, 56, 74, 0.68);
+    }
+
+    /* =====================================================================
+       CONCEPT 2: SIGNAL CONDUIT
+       Split vertical conduit where animated liquid drops pour cleanly FROM the funnel tip
+       ===================================================================== */
+    .c2-root {
+      display: grid;
+      grid-template-columns: 184px minmax(0, 1fr);
+      height: 100%;
+      width: 100%;
+    }
+
+    .c2-left {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 14px 14px;
+      background: linear-gradient(180deg, #f8fcff 0%, #e7f6fc 58%, #d2f0f9 100%);
+      border-right: 1px solid rgba(102, 170, 196, 0.28);
+      overflow: hidden;
+    }
+
+    .c2-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .c2-funnel-wrap {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-top: 4px;
+    }
+
+    .c2-logo {
+      width: 84px;
+      height: 84px;
+    }
+
+    .c2-tank-pill {
+      position: relative;
+      z-index: 2;
+      font: 700 10px var(--mono);
+      letter-spacing: 0.04em;
+      color: #f4feff;
+      background: rgba(11, 66, 86, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.34);
+      padding: 4px 11px;
+      border-radius: 999px;
+      text-shadow: 0 1px 2px rgba(6, 36, 52, 0.45);
+    }
+
+    .c2-ver {
+      font: 600 10px var(--mono);
+      color: #19607a;
+      background: #f0f8fc;
+      border: 1px solid rgba(98, 166, 194, 0.34);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+
+    .c2-stepper {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+
+    .c2-step {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #6a8d9e;
+      background: #f6fbfe;
+      border: 1px solid rgba(102, 170, 196, 0.22);
+      border-radius: 999px;
+      padding: 3px 9px 3px 4px;
+    }
+
+    .c2-step i {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font: 700 9px var(--mono);
+      font-style: normal;
+      border: 1px solid rgba(84, 152, 178, 0.36);
+      background: #ffffff;
+      color: #49758a;
+    }
+
+    .c2-step.is-active {
+      color: #0c3346;
+      font-weight: 700;
+      background: #eaf6fc;
+      border-color: rgba(25, 134, 163, 0.38);
+    }
+    .c2-step.is-active i { background: #147994; border-color: #147994; color: #ffffff; }
+    .c2-step.is-done {
+      color: #166c49;
+      font-weight: 600;
+      background: #edfaf2;
+      border-color: rgba(59, 182, 117, 0.34);
+    }
+    .c2-step.is-done i { background: #3bb675; border-color: #3bb675; color: #ffffff; }
+
+    .c2-right {
+      display: flex;
+      flex-direction: column;
+      padding: 14px 22px 18px;
+      background: #ffffff;
+    }
+
+    .c2-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .c2-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 11px;
+      min-height: 0;
+    }
+
+    .c2-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding-top: 10px;
+    }
+
+    /* =====================================================================
+       CONCEPT 3: SIGNAL RIPPLE HERO (Clean Minimalist Capsule Reimagined)
+       Zero dark banner box, zero fuzzy smudge — sharp concentric harmonic rings around bare logo
+       ===================================================================== */
+    .c3-root {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(180deg, #ffffff 0%, #f1f9fd 60%, #e7f6f3 100%);
+      padding: 14px 20px 20px;
+      overflow: hidden;
+    }
+
+    .c3-canvas {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      width: 100%;
+      height: 235px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .c3-topbar {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .c3-emblem-stage {
+      position: relative;
+      z-index: 2;
+      height: 130px;
+      display: grid;
+      place-items: center;
+      flex: none;
+    }
+
+    .c3-logo {
+      width: 84px;
+      height: 84px;
+    }
+
+    .c3-body {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .c3-body .body-copy { max-width: 390px; }
+
+    .c3-cta-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      margin-top: 4px;
+      width: 100%;
+    }
+
+    .c3-cta-big {
+      min-width: 224px;
+      height: 39px;
+      font-size: 13.5px;
+    }
+
+    .c3-drawer-toggle {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: #17627c;
+      font: 600 12px var(--sans);
+      cursor: pointer;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    .c3-drawer-toggle:hover { background: rgba(114, 186, 210, 0.16); }
+
+    .c3-drawer {
+      width: 100%;
+      text-align: left;
+      display: grid;
+      gap: 7px;
+      padding: 10px 12px;
+      border-radius: 15px;
+      background: rgba(255, 255, 255, 0.90);
+      border: 1px solid rgba(102, 170, 196, 0.34);
+    }
+
+    .c3-actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 2px;
+    }
+
+    /* =====================================================================
+       CONCEPT 4: STREAMLINE DECK
+       Aligned horizontal wave trails sweeping into the funnel logo on frosted deck
+       ===================================================================== */
+    .c4-root {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+      background: #f8fcfe;
+    }
+
+    .c4-deck {
+      position: relative;
+      padding: 14px 18px 18px 22px;
+      background: linear-gradient(125deg, #ffffff 0%, #eaf7fc 58%, #d7f1f8 100%);
+      border-bottom: 1px solid rgba(102, 170, 196, 0.28);
+      overflow: hidden;
+      flex: none;
+    }
+
+    [data-step="4"] .c4-deck {
+      background: linear-gradient(125deg, #ffffff 0%, #ecfbf5 58%, #d4f4e7 100%);
+    }
+
+    .c4-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .c4-deck-top {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .c4-brand-row {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .c4-logo {
+      width: 68px;
+      height: 68px;
+      flex: none;
+    }
+
+    .c4-main {
+      flex: 1;
+      padding: 16px 22px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 10px;
+      background: #ffffff;
+      min-height: 0;
+    }
+
+    .c4-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 22px 16px;
+      background: #ffffff;
+    }
+
+    .c4-dots {
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .c4-dots span {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #cde4ee;
+      transition: width 180ms ease, background 180ms ease;
+    }
+    .c4-dots span.is-done { background: #48be72; }
+    .c4-dots span.is-active { width: 20px; border-radius: 999px; background: #1986a3; }
+
+    .c4-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div id="previewBar" class="preview-bar">
+    <div class="preview-group" role="group" aria-label="4 Creative Installer Concepts">
+      <span class="preview-label">View</span>
+      <button type="button" class="sw-btn" data-view-btn="all">All 4 Live</button>
+      <button type="button" class="sw-btn" data-concept-btn="1">1 · Horizon Tide</button>
+      <button type="button" class="sw-btn" data-concept-btn="2">2 · Signal Conduit</button>
+      <button type="button" class="sw-btn" data-concept-btn="3">3 · Signal Ripple</button>
+      <button type="button" class="sw-btn" data-concept-btn="4">4 · Streamline Deck</button>
+    </div>
+    <div class="preview-group" role="group" aria-label="Installer Steps">
+      <span class="preview-label">Step</span>
+      <button type="button" class="sw-btn is-demo" data-step-btn="auto">Auto Loop</button>
+      <button type="button" class="sw-btn" data-step-btn="1">1 · Welcome</button>
+      <button type="button" class="sw-btn" data-step-btn="2">2 · Options</button>
+      <button type="button" class="sw-btn" data-step-btn="3p">3 · Installing (62%)</button>
+      <button type="button" class="sw-btn" data-step-btn="3">3 · Play 0→100%</button>
+      <button type="button" class="sw-btn" data-step-btn="4">4 · Complete</button>
+    </div>
+  </div>
+
+  <main class="stage-wrap">
+    <section id="allGrid" class="all-grid" aria-label="All 4 Animated Installer Concepts">
+      <div class="grid-slot">
+        <div class="grid-slot-head">
+          <span class="grid-slot-title">1 · Horizon Tide</span>
+          <button type="button" class="grid-focus-btn" data-concept-btn="1">Focus 1:1</button>
+        </div>
+        <div class="installer-shell" data-concept="1" data-step="1"><div class="installer-content" data-slot="1"></div></div>
+      </div>
+      <div class="grid-slot">
+        <div class="grid-slot-head">
+          <span class="grid-slot-title">2 · Signal Conduit</span>
+          <button type="button" class="grid-focus-btn" data-concept-btn="2">Focus 1:1</button>
+        </div>
+        <div class="installer-shell" data-concept="2" data-step="1"><div class="installer-content" data-slot="2"></div></div>
+      </div>
+      <div class="grid-slot">
+        <div class="grid-slot-head">
+          <span class="grid-slot-title">3 · Signal Ripple</span>
+          <button type="button" class="grid-focus-btn" data-concept-btn="3">Focus 1:1</button>
+        </div>
+        <div class="installer-shell" data-concept="3" data-step="1"><div class="installer-content" data-slot="3"></div></div>
+      </div>
+      <div class="grid-slot">
+        <div class="grid-slot-head">
+          <span class="grid-slot-title">4 · Streamline Deck</span>
+          <button type="button" class="grid-focus-btn" data-concept-btn="4">Focus 1:1</button>
+        </div>
+        <div class="installer-shell" data-concept="4" data-step="1"><div class="installer-content" data-slot="4"></div></div>
+      </div>
+    </section>
+
+    <section id="installerFrame" class="installer-shell" data-concept="1" data-step="1" aria-label="SignalField Installer Simulation" hidden>
+      <div id="installerContent" class="installer-content"></div>
+    </section>
+    <div id="stageCaption" class="stage-caption">All 4 Concepts Live — Auto Loop</div>
+  </main>
+  <div id="toastNote" class="toast-note" role="status"></div>
+
+  <script>
+    (() => {
+      const INSTALL_PATHS = [
+        "%LOCALAPPDATA%\\SignalField",
+        "C:\\Program Files\\SignalField",
+        "D:\\Apps\\SignalField"
+      ];
+
+      const CONCEPT_NAMES = {
+        "1": "Horizon Tide",
+        "2": "Signal Conduit",
+        "3": "Signal Ripple",
+        "4": "Streamline Deck"
+      };
+
+      const state = {
+        view: "all",
+        concept: "1",
+        step: 1,
+        progress: 62,
+        pausedProgress: false,
+        autoLoop: true,
+        pathIndex: 0,
+        desktopShortcut: true,
+        simTimer: null,
+        autoTimer: null,
+        toastTimer: null,
+      };
+
+      const stageWrapEl = document.querySelector(".stage-wrap");
+      const allGridEl = document.getElementById("allGrid");
+      const frameEl = document.getElementById("installerFrame");
+      const contentEl = document.getElementById("installerContent");
+      const captionEl = document.getElementById("stageCaption");
+      const toastEl = document.getElementById("toastNote");
+
+      let rafId = 0;
+      const startTs = performance.now();
+      const smoothMap = {
+        "1": { amp: 0.45, emerald: 0, progress: 0.2 },
+        "2": { amp: 0.45, emerald: 0, progress: 0.2 },
+        "3": { amp: 0.45, emerald: 0, progress: 0.2 },
+        "4": { amp: 0.45, emerald: 0, progress: 0.2 },
+      };
+
+      // Seeded deterministic particles for Concept 2 Signal Conduit stream & Concept 1 mist bubbles
+      const particles = Array.from({ length: 22 }, (_, i) => ({
+        phase: i / 22,
+        lane: ((i * 7) % 5) - 2,
+        size: 1.9 + (i % 3) * 0.9,
+        speed: 0.78 + (i % 4) * 0.16
+      }));
+
+      const bubbles = Array.from({ length: 14 }, (_, i) => ({
+        xNorm: 0.08 + ((i * 0.19) % 0.84),
+        phase: (i * 0.23) % 1,
+        r: 1.4 + (i % 3) * 0.8,
+        speed: 0.16 + (i % 4) * 0.05
+      }));
+
+      function showToast(msg) {
+        if (!toastEl) return;
+        toastEl.textContent = msg;
+        toastEl.classList.add("is-shown");
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => toastEl.classList.remove("is-shown"), 2000);
+      }
+
+      function statusForProgress(pct) {
+        if (pct < 45) return "Extracting SignalField…";
+        if (pct < 82) return "Linking browser bridge…";
+        return "Creating shortcuts…";
+      }
+
+      function stopSim() {
+        if (state.simTimer) {
+          clearInterval(state.simTimer);
+          state.simTimer = null;
+        }
+        if (state.autoTimer) {
+          clearTimeout(state.autoTimer);
+          state.autoTimer = null;
+        }
+      }
+
+      function runInstallSweep(onDone) {
+        if (state.simTimer) clearInterval(state.simTimer);
+        state.step = 3;
+        state.pausedProgress = false;
+        state.progress = 0;
+        render();
+        const started = performance.now();
+        const totalMs = state.autoLoop ? 3200 : 4800;
+        state.simTimer = setInterval(() => {
+          const p = Math.min(100, Math.round(((performance.now() - started) / totalMs) * 100));
+          state.progress = p;
+          updateProgressDom();
+          if (p >= 100) {
+            clearInterval(state.simTimer);
+            state.simTimer = null;
+            state.autoTimer = setTimeout(() => {
+              state.step = 4;
+              render();
+              if (onDone) onDone();
+            }, 220);
+          }
+        }, 35);
+      }
+
+      function runAutoLoop() {
+        stopSim();
+        state.autoLoop = true;
+        state.step = 1;
+        state.pausedProgress = false;
+        render();
+        state.autoTimer = setTimeout(() => {
+          if (!state.autoLoop) return;
+          runInstallSweep(() => {
+            if (!state.autoLoop) return;
+            state.autoTimer = setTimeout(() => {
+              if (state.autoLoop) runAutoLoop();
+            }, 2000);
+          });
+        }, 1900);
+      }
+
+      function startSim() {
+        state.autoLoop = false;
+        stopSim();
+        runInstallSweep();
+      }
+
+      function goToStep(step, { pauseAt = null } = {}) {
+        state.autoLoop = false;
+        stopSim();
+        if (step === 3 && pauseAt === null) {
+          startSim();
+          return;
+        }
+        state.step = step;
+        if (step === 3 && pauseAt !== null) {
+          state.pausedProgress = true;
+          state.progress = pauseAt;
+        } else {
+          state.pausedProgress = false;
+        }
+        render();
+      }
+
+      function updateProgressDom() {
+        document.querySelectorAll("[data-progress-pct]").forEach((el) => {
+          el.textContent = `${state.progress}%`;
+        });
+        document.querySelectorAll("[data-progress-status]").forEach((el) => {
+          el.textContent = statusForProgress(state.progress);
+        });
+        document.querySelectorAll("[data-progress-fill]").forEach((el) => {
+          el.style.transform = `scaleX(${Math.max(0.02, state.progress / 100)})`;
+        });
+        document.querySelectorAll("[data-tank-pill]").forEach((el) => {
+          el.textContent = `${state.progress}% FLOW`;
+        });
+        captionEl.textContent = state.view === "all"
+          ? `All 4 Concepts Live — Installing (${state.progress}%)`
+          : `Concept ${state.concept} · ${CONCEPT_NAMES[state.concept]} — Installing (${state.progress}%)`;
+      }
+
+      function renderOptionsBlock() {
+        return `
+          <div class="path-box" title="Installation directory">
+            <span class="path-text">${INSTALL_PATHS[state.pathIndex]}</span>
+            <button type="button" class="btn btn-aqua btn-compact" data-action="change-path">Change…</button>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <strong>Create desktop shortcut</strong>
+              <small>Also adds a Start Menu entry automatically</small>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              class="aero-switch"
+              aria-label="Create desktop shortcut"
+              aria-checked="${state.desktopShortcut ? "true" : "false"}"
+              data-action="toggle-shortcut"
+            ></button>
+          </div>
+          <div class="bridge-note">
+            <span>⚡</span>
+            <span>Browser bridge hooks (Chrome, Edge, Brave &amp; Firefox) configure automatically.</span>
+          </div>
+        `;
+      }
+
+      function renderProgressBlock() {
+        return `
+          <div class="progress-wrap">
+            <div class="progress-head">
+              <span class="progress-status" data-progress-status>${statusForProgress(state.progress)}</span>
+              <span class="progress-pct" data-progress-pct>${state.progress}%</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress}">
+              <div class="progress-fill" data-progress-fill style="transform: scaleX(${Math.max(0.02, state.progress / 100)})"></div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderCompleteBox() {
+        return `
+          <div class="ready-callout">
+            Download the SignalField extension from the <strong>Chrome Web Store</strong>, then check the
+            <span class="pill-inline"><i></i>Connected</span>
+            pill in the top-right bar of SignalField to confirm your browser is linked.
+          </div>
+        `;
+      }
+
+      function renderConcept1() {
+        const s = state.step;
+        let main = "";
+        let footNote = "v0.1.16 · Lightweight x64";
+        let footActions = "";
+
+        if (s === 1) {
+          main = `
+            <div class="c1-hero-row">
+              <img class="logo-raw c1-logo" src="icon.png" alt="SignalField" />
+              <div>
+                <div class="eyebrow">Desktop Setup</div>
+                <h1 class="h1-title">Install SignalField</h1>
+                <p class="body-copy">Multi-stream acceleration, crash-safe resume, and automatic browser handoff with minimal CPU use.</p>
+              </div>
+            </div>
+            <div class="c1-chips">
+              <span class="chip">High-Contrast Crest</span>
+              <span class="chip">Browser Bridge Included</span>
+              <span class="chip">Low CPU Footprint</span>
+            </div>
+          `;
+          footNote = "Ready to install";
+          footActions = `<button type="button" class="btn btn-primary" data-action="to-step-2">Next →</button>`;
+        } else if (s === 2) {
+          main = `
+            <div class="eyebrow">Destination &amp; Shortcuts</div>
+            <h1 class="h1-title" style="margin-bottom:2px">Install Options</h1>
+            ${renderOptionsBlock()}
+          `;
+          footNote = "User-level install (no admin needed)";
+          footActions = `
+            <button type="button" class="btn btn-ghost" data-action="to-step-1">← Back</button>
+            <button type="button" class="btn btn-primary" data-action="start-install">Install SignalField</button>
+          `;
+        } else if (s === 3) {
+          main = `
+            <div class="c1-hero-row" style="margin-bottom:4px">
+              <img class="logo-raw" style="width:52px;height:52px" src="icon.png" alt="SignalField" />
+              <div>
+                <div class="eyebrow">Setting up on Windows</div>
+                <h1 class="h1-title" style="margin:0;font-size:19px">Installing SignalField…</h1>
+              </div>
+            </div>
+            ${renderProgressBlock()}
+          `;
+          footNote = INSTALL_PATHS[state.pathIndex];
+          footActions = `<button type="button" class="btn btn-ghost" disabled>Installing…</button>`;
+        } else {
+          main = `
+            <div class="c1-hero-row">
+              <img class="logo-raw" style="width:54px;height:54px" src="icon.png" alt="SignalField" />
+              <div>
+                <div class="eyebrow" style="color:#157a5b">Setup Complete</div>
+                <h1 class="h1-title" style="margin:0">SignalField is ready</h1>
+              </div>
+            </div>
+            ${renderCompleteBox()}
+          `;
+          footNote = "Ready to launch";
+          footActions = `
+            <button type="button" class="btn btn-aqua" data-action="launch-app">Launch SignalField</button>
+            <button type="button" class="btn btn-primary" data-action="get-extension">Get Chrome Extension</button>
+          `;
+        }
+
+        return `
+          <div class="c1-root" data-card-root="1">
+            <canvas class="c1-canvas" data-canvas-concept="1"></canvas>
+            <div class="c1-top">
+              <span class="c1-badge">SignalField Setup · v0.1.16</span>
+              <div class="win-controls">
+                <button type="button" class="win-btn" data-action="min-win">–</button>
+                <button type="button" class="win-btn close" data-action="close-win">×</button>
+              </div>
+            </div>
+            <div class="c1-main">${main}</div>
+            <footer class="c1-footer">
+              <span class="c1-foot-note">${footNote}</span>
+              <div class="c1-foot-actions">${footActions}</div>
+            </footer>
+          </div>
+        `;
+      }
+
+      function renderConcept2() {
+        const s = state.step;
+        const stepNames = ["Welcome", "Options", "Installing", "Ready"];
+        const rails = stepNames.map((name, idx) => {
+          const n = idx + 1;
+          const cls = s > n || (s === 4 && n === 4) ? "is-done" : s === n ? "is-active" : "";
+          const badge = s > n || (s === 4 && n === 4) ? "✓" : String(n);
+          return `<div class="c2-step ${cls}"><i>${badge}</i><span>${name}</span></div>`;
+        }).join("");
+
+        let body = "";
+        let footer = "";
+        if (s === 1) {
+          body = `
+            <div class="eyebrow">Signal Conduit Engine</div>
+            <h1 class="h1-title">SignalField</h1>
+            <p class="body-copy">Fast multi-connection transfers flowing cleanly from browser capture to disk with minimal CPU &amp; RAM usage.</p>
+          `;
+          footer = `<button type="button" class="btn btn-primary" data-action="to-step-2">Configure →</button>`;
+        } else if (s === 2) {
+          body = `
+            <div class="eyebrow">Customize Setup</div>
+            <h1 class="h1-title" style="margin-bottom:2px">Install Options</h1>
+            ${renderOptionsBlock()}
+          `;
+          footer = `
+            <button type="button" class="btn btn-ghost" data-action="to-step-1">← Back</button>
+            <button type="button" class="btn btn-primary" data-action="start-install">Install</button>
+          `;
+        } else if (s === 3) {
+          body = `
+            <div class="eyebrow">Transferring Payload</div>
+            <h1 class="h1-title" style="margin-bottom:4px">Installing…</h1>
+            <p class="body-copy" style="margin-bottom:8px">Streaming binaries &amp; browser hooks into <code>${INSTALL_PATHS[state.pathIndex]}</code>.</p>
+            ${renderProgressBlock()}
+          `;
+          footer = `<button type="button" class="btn btn-ghost" disabled>Please wait…</button>`;
+        } else {
+          body = `
+            <div class="eyebrow" style="color:#157a5b">Complete</div>
+            <h1 class="h1-title" style="margin-bottom:4px">SignalField is ready</h1>
+            ${renderCompleteBox()}
+          `;
+          footer = `
+            <button type="button" class="btn btn-aqua" data-action="launch-app">Launch SignalField</button>
+            <button type="button" class="btn btn-primary" data-action="get-extension">Get Chrome Extension</button>
+          `;
+        }
+
+        const tankLabel = s === 3 ? `${state.progress}% FLOW` : s === 4 ? "100% READY" : s === 2 ? "OPTIONS" : "IDLE STREAM";
+
+        return `
+          <div class="c2-root" data-card-root="2">
+            <aside class="c2-left">
+              <canvas class="c2-canvas" data-canvas-concept="2"></canvas>
+              <div class="c2-funnel-wrap">
+                <img class="logo-raw c2-logo" src="icon.png" alt="SignalField" />
+              </div>
+              <span class="c2-tank-pill" data-tank-pill>${tankLabel}</span>
+            </aside>
+            <section class="c2-right">
+              <div class="c2-topbar">
+                <span class="c2-ver">v0.1.16 · x64</span>
+                <div class="win-controls">
+                  <button type="button" class="win-btn" data-action="min-win">–</button>
+                  <button type="button" class="win-btn close" data-action="close-win">×</button>
+                </div>
+              </div>
+              <nav class="c2-stepper">${rails}</nav>
+              <div class="c2-body">${body}</div>
+              <div class="c2-footer">${footer}</div>
+            </section>
+          </div>
+        `;
+      }
+
+      function renderConcept3() {
+        const s = state.step;
+        let body = "";
+
+        if (s === 1) {
+          body = `
+            <div>
+              <h1 class="h1-title">SignalField</h1>
+              <p class="body-copy">Fast multi-connection transfer engine with instant browser capture and low CPU footprint.</p>
+            </div>
+            <div class="c3-cta-col">
+              <button type="button" class="btn btn-primary c3-cta-big" data-action="start-install">Install SignalField</button>
+              <button type="button" class="c3-drawer-toggle" data-action="to-step-2">Install Options ▾</button>
+            </div>
+          `;
+        } else if (s === 2) {
+          body = `
+            <div class="c3-drawer">${renderOptionsBlock()}</div>
+            <div class="c3-actions-row">
+              <button type="button" class="btn btn-ghost" data-action="to-step-1">Install Options ▴</button>
+              <button type="button" class="btn btn-primary" data-action="start-install">Install SignalField</button>
+            </div>
+          `;
+        } else if (s === 3) {
+          body = `
+            <div>
+              <h1 class="h1-title">Installing SignalField</h1>
+              <p class="body-copy">Target: <code>${INSTALL_PATHS[state.pathIndex]}</code></p>
+            </div>
+            <div style="width:100%;max-width:400px;text-align:left">${renderProgressBlock()}</div>
+          `;
+        } else {
+          body = `
+            <div>
+              <h1 class="h1-title">SignalField is ready</h1>
+            </div>
+            <div style="width:100%;max-width:445px">${renderCompleteBox()}</div>
+            <div class="c3-actions-row">
+              <button type="button" class="btn btn-aqua" data-action="launch-app">Launch SignalField</button>
+              <button type="button" class="btn btn-primary" data-action="get-extension">Get Chrome Extension</button>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="c3-root" data-card-root="3">
+            <canvas class="c3-canvas" data-canvas-concept="3"></canvas>
+            <div class="c3-topbar">
+              <span class="c1-badge">SignalField Setup · v0.1.16</span>
+              <div class="win-controls">
+                <button type="button" class="win-btn" data-action="min-win">–</button>
+                <button type="button" class="win-btn close" data-action="close-win">×</button>
+              </div>
+            </div>
+            <div class="c3-emblem-stage">
+              <img class="logo-raw c3-logo" src="icon.png" alt="SignalField" />
+            </div>
+            <div class="c3-body">${body}</div>
+          </div>
+        `;
+      }
+
+      function renderConcept4() {
+        const s = state.step;
+        const dots = [1, 2, 3, 4].map((n) => {
+          const cls = s > n ? "is-done" : s === n ? "is-active" : "";
+          return `<span class="${cls}"></span>`;
+        }).join("");
+
+        let main = "";
+        let actions = "";
+
+        if (s === 1) {
+          main = `
+            <div class="eyebrow">Streamline Setup</div>
+            <p class="body-copy">Installs the lightweight desktop engine, SQLite queue resume, and native hooks for Chrome, Edge, Brave &amp; Firefox with zero background bloat.</p>
+            <div class="c1-chips" style="margin-top:4px">
+              <span class="chip">Multi-Stream Queue</span>
+              <span class="chip">Browser Bridge Included</span>
+              <span class="chip">Low CPU Footprint</span>
+            </div>
+          `;
+          actions = `<button type="button" class="btn btn-primary" data-action="to-step-2">Next →</button>`;
+        } else if (s === 2) {
+          main = `${renderOptionsBlock()}`;
+          actions = `
+            <button type="button" class="btn btn-ghost" data-action="to-step-1">← Back</button>
+            <button type="button" class="btn btn-primary" data-action="start-install">Install SignalField</button>
+          `;
+        } else if (s === 3) {
+          main = `
+            <div class="eyebrow">Deploying v0.1.16</div>
+            ${renderProgressBlock()}
+          `;
+          actions = `<button type="button" class="btn btn-ghost" disabled>Installing…</button>`;
+        } else {
+          main = `
+            <div class="eyebrow" style="color:#157a5b">Installation Finished</div>
+            ${renderCompleteBox()}
+          `;
+          actions = `
+            <button type="button" class="btn btn-aqua" data-action="launch-app">Launch SignalField</button>
+            <button type="button" class="btn btn-primary" data-action="get-extension">Get Chrome Extension</button>
+          `;
+        }
+
+        return `
+          <div class="c4-root" data-card-root="4">
+            <header class="c4-deck">
+              <canvas class="c4-canvas" data-canvas-concept="4"></canvas>
+              <div class="c4-deck-top">
+                <span class="c1-badge">SignalField · v0.1.16</span>
+                <div class="win-controls">
+                  <button type="button" class="win-btn" data-action="min-win">–</button>
+                  <button type="button" class="win-btn close" data-action="close-win">×</button>
+                </div>
+              </div>
+              <div class="c4-brand-row">
+                <img class="logo-raw c4-logo" src="icon.png" alt="SignalField" />
+                <div>
+                  <h1 class="h1-title" style="margin-bottom:2px">${s === 4 ? "SignalField is ready" : "SignalField"}</h1>
+                  <p class="body-copy">${s === 3 ? INSTALL_PATHS[state.pathIndex] : "High-speed parallel transfers & resume"}</p>
+                </div>
+              </div>
+            </header>
+            <div class="c4-main">${main}</div>
+            <footer class="c4-footer">
+              <div class="c4-dots">${dots}</div>
+              <div class="c4-actions">${actions}</div>
+            </footer>
+          </div>
+        `;
+      }
+
+      function renderByConcept(id) {
+        if (id === "1") return renderConcept1();
+        if (id === "2") return renderConcept2();
+        if (id === "3") return renderConcept3();
+        return renderConcept4();
+      }
+
+      function render() {
+        const isAll = state.view === "all";
+        allGridEl.hidden = !isAll;
+        frameEl.hidden = isAll;
+
+        if (isAll) {
+          document.querySelectorAll("[data-slot]").forEach((slotEl) => {
+            const id = slotEl.dataset.slot;
+            slotEl.parentElement.dataset.step = String(state.step);
+            slotEl.innerHTML = renderByConcept(id);
+          });
+        } else {
+          frameEl.dataset.concept = state.concept;
+          frameEl.dataset.step = String(state.step);
+          contentEl.innerHTML = renderByConcept(state.concept);
+        }
+
+        document.querySelectorAll("[data-view-btn]").forEach((btn) => {
+          btn.classList.toggle("is-active", isAll && btn.dataset.viewBtn === "all");
+        });
+        document.querySelectorAll("[data-concept-btn]").forEach((btn) => {
+          btn.classList.toggle("is-active", !isAll && btn.dataset.conceptBtn === state.concept);
+        });
+        document.querySelectorAll("[data-step-btn]").forEach((btn) => {
+          const v = btn.dataset.stepBtn;
+          const active =
+            (v === "auto" && state.autoLoop) ||
+            (!state.autoLoop && (
+              (v === "1" && state.step === 1) ||
+              (v === "2" && state.step === 2) ||
+              (v === "3p" && state.step === 3 && state.pausedProgress) ||
+              (v === "3" && state.step === 3 && !state.pausedProgress) ||
+              (v === "4" && state.step === 4)
+            ));
+          btn.classList.toggle("is-active", active);
+        });
+
+        const stepLabel =
+          state.step === 1 ? "Welcome"
+          : state.step === 2 ? "Install Options"
+          : state.step === 3 ? `Installing (${state.progress}%)`
+          : "Complete";
+        captionEl.textContent = isAll
+          ? `All 4 Concepts Live — ${state.autoLoop ? "Auto Loop · " : ""}${stepLabel}`
+          : `Concept ${state.concept} · ${CONCEPT_NAMES[state.concept]} — ${stepLabel}`;
+
+        ensureCanvasAnimation();
+      }
+
+      function drawConcept1(rootEl, canvasEl, sm, ctx, w, h, t) {
+        // Rising bottom ocean wave tide + floating luminous mist pearls & crest wave motion
+        const progFactor = state.step === 3 ? state.progress / 100 : state.step === 4 ? 1 : 0.22;
+        sm.progress += (progFactor - sm.progress) * 0.08;
+        const baseRise = 38 + sm.progress * 30;
+        const layers = 6;
+        let topWaveY = null;
+
+        for (let i = 0; i < layers; i++) {
+          const p = i / (layers - 1);
+          const yBase = h - baseRise - (1 - p) * 44;
+          const amp = (7.5 + (1 - p) * 10) * (0.55 + sm.amp * 0.78);
+          const freq = 0.0125 + p * 0.004;
+          const phase = t * (1.35 + p * 0.35) + i * 0.7;
+
+          ctx.beginPath();
+          for (let x = 0; x <= w; x += 10) {
+            const wave = Math.sin(x * freq + phase) * amp + Math.cos(x * freq * 1.65 - phase * 0.65) * (amp * 0.35);
+            const y = yBase + wave;
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+            if (i === 0 && Math.abs(x - w * 0.5) < 12) topWaveY = y;
+          }
+          ctx.lineTo(w, h + 6);
+          ctx.lineTo(0, h + 6);
+          ctx.closePath();
+
+          const r = Math.round(18 + p * 8 + sm.emerald * 12);
+          const g = Math.round(126 + p * 26 + sm.emerald * 38);
+          const b = Math.round(162 + p * 28 - sm.emerald * 32);
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.18 + p * 0.16).toFixed(3)})`;
+          ctx.fill();
+
+          ctx.strokeStyle = sm.emerald > 0.4
+            ? `rgba(176, 255, 224, ${(0.28 + p * 0.36).toFixed(3)})`
+            : `rgba(216, 250, 255, ${(0.32 + p * 0.40).toFixed(3)})`;
+          ctx.lineWidth = i === layers - 1 ? 1.6 : 1.0;
+          ctx.stroke();
+        }
+
+        const pearlSpeed = state.step === 3 ? 1.85 : 1.0;
+        for (const b of bubbles) {
+          const u = (b.phase + t * b.speed * pearlSpeed) % 1;
+          const bx = b.xNorm * w + Math.sin(u * 6 + t * 1.4) * 8;
+          const by = (topWaveY || h - 82) + 26 - u * 66;
+          const alpha = Math.sin(u * Math.PI) * (state.step === 3 ? 0.58 : 0.36);
+          ctx.beginPath();
+          ctx.arc(bx, by, b.r, 0, Math.PI * 2);
+          ctx.fillStyle = sm.emerald > 0.4
+            ? `rgba(74, 212, 160, ${alpha.toFixed(3)})`
+            : `rgba(56, 178, 210, ${alpha.toFixed(3)})`;
+          ctx.fill();
+        }
+      }
+
+      function getLogoBox(rootEl, canvasEl, selector) {
+        const logo = rootEl ? rootEl.querySelector(selector) : null;
+        if (!logo || !canvasEl) return null;
+        const cRect = canvasEl.getBoundingClientRect();
+        const lRect = logo.getBoundingClientRect();
+        if (lRect.width < 10 || cRect.width < 10) return null;
+        const scale = cRect.width / (canvasEl.clientWidth || cRect.width) || 1;
+        return {
+          left: (lRect.left - cRect.left) / scale,
+          top: (lRect.top - cRect.top) / scale,
+          w: lRect.width / scale,
+          h: lRect.height / scale,
+        };
+      }
+
+      function drawConcept2(rootEl, canvasEl, sm, ctx, w, h, t) {
+        // Liquid streams & droplets pouring FROM the exact funnel spout down into a splashing reservoir!
+        const box = getLogoBox(rootEl, canvasEl, ".c2-logo");
+        const cx = box ? box.left + box.w * 0.485 : w * 0.49;
+        const spoutY = box ? box.top + box.h * 0.87 : 96;
+        const targetFill = state.step === 3 ? 0.14 + (state.progress / 100) * 0.86 : state.step === 4 ? 1 : 0.18;
+        sm.progress += (targetFill - sm.progress) * 0.08;
+
+        for (let tk = 1; tk <= 3; tk++) {
+          const ty = h - (44 + (tk * 0.25) * 145);
+          ctx.beginPath();
+          ctx.moveTo(0, ty);
+          ctx.lineTo(tk === 2 ? 12 : 7, ty);
+          ctx.strokeStyle = "rgba(22, 114, 146, 0.22)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+
+        const poolH = 44 + sm.progress * 145;
+        const poolSurfaceY = h - poolH;
+        for (let l = -2; l <= 2; l++) {
+          ctx.beginPath();
+          const endSpread = l * 20;
+          for (let y = spoutY; y <= poolSurfaceY + 26; y += 6) {
+            const frac = (y - spoutY) / Math.max(40, h - spoutY);
+            const sway = Math.sin(frac * 7 - t * 2.6 + l * 0.7) * (2.5 + frac * 3.8) * sm.amp;
+            const x = cx + l * 2.4 + endSpread * Math.pow(frac, 1.35) + sway;
+            if (y === spoutY) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = sm.emerald > 0.4
+            ? "rgba(44, 178, 134, 0.26)"
+            : "rgba(32, 148, 178, 0.24)";
+          ctx.lineWidth = l === 0 ? 1.9 : 1.15;
+          ctx.stroke();
+        }
+
+        const speedMult = state.step === 3 ? 2.2 : 1.05;
+        for (const p of particles) {
+          const prog = (p.phase + t * 0.22 * p.speed * speedMult) % 1;
+          const y = spoutY + prog * (h - spoutY - 20);
+          const x = cx + p.lane * (2.5 + Math.pow(prog, 1.25) * 17) + Math.sin(prog * 6 - t * 2.4 + p.lane) * 2.4;
+          const fadeTop = Math.min(1, prog * 5);
+          const fadeBot = Math.min(1, (1 - prog) * 3.5);
+          const alpha = fadeTop * fadeBot * (state.step === 3 ? 0.92 : 0.65);
+          ctx.beginPath();
+          ctx.arc(x, y, p.size, 0, Math.PI * 2);
+          ctx.fillStyle = sm.emerald > 0.4
+            ? `rgba(34, 186, 132, ${alpha.toFixed(3)})`
+            : `rgba(22, 148, 188, ${alpha.toFixed(3)})`;
+          ctx.fill();
+        }
+
+        for (let r = 0; r < 3; r++) {
+          const ru = ((t * (state.step === 3 ? 1.1 : 0.65) + r / 3) % 1);
+          const rx = 8 + ru * 48;
+          const ry = 2 + ru * 7;
+          ctx.beginPath();
+          ctx.ellipse(cx + (r - 1) * 8, poolSurfaceY + 2, rx, ry, 0, 0, Math.PI * 2);
+          ctx.strokeStyle = sm.emerald > 0.4
+            ? `rgba(190, 255, 228, ${((1 - ru) * 0.52).toFixed(3)})`
+            : `rgba(255, 255, 255, ${((1 - ru) * 0.55).toFixed(3)})`;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+
+        for (let i = 0; i < 3; i++) {
+          const y0 = poolSurfaceY + i * 11;
+          ctx.beginPath();
+          for (let x = 0; x <= w; x += 8) {
+            const wy = y0 + Math.sin(x * 0.048 + t * 2.2 + i * 1.1) * (3.5 + sm.amp * 3.2);
+            if (x === 0) ctx.moveTo(x, wy);
+            else ctx.lineTo(x, wy);
+          }
+          ctx.lineTo(w, h + 4);
+          ctx.lineTo(0, h + 4);
+          ctx.closePath();
+          ctx.fillStyle = sm.emerald > 0.4
+            ? `rgba(28, 166, 124, ${(0.22 + i * 0.14).toFixed(3)})`
+            : `rgba(24, 142, 178, ${(0.20 + i * 0.14).toFixed(3)})`;
+          ctx.fill();
+
+          if (i === 0) {
+            ctx.strokeStyle = sm.emerald > 0.4
+              ? "rgba(182, 255, 224, 0.78)"
+              : "rgba(218, 252, 255, 0.78)";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+        }
+      }
+
+      function drawConcept3(rootEl, canvasEl, sm, ctx, w, h, t) {
+        // Concentric harmonic signal ripples centered dynamically on .c3-logo + orbiting telemetry pulses
+        const box = getLogoBox(rootEl, canvasEl, ".c3-logo");
+        const cx = box ? box.left + box.w * 0.50 : w * 0.5;
+        const cy = box ? box.top + box.h * 0.49 : 110;
+        const dir = state.step === 3 ? -1 : 1;
+        const speed = state.step === 3 ? 0.72 : 0.38;
+        const ringCount = 5;
+
+        for (let i = 0; i < ringCount; i++) {
+          const raw = ((t * speed * dir) + i / ringCount) % 1;
+          const u = raw < 0 ? raw + 1 : raw;
+          const r = 34 + u * 136;
+          const alpha = Math.sin(u * Math.PI) * (state.step === 3 ? 0.42 : 0.28);
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.strokeStyle = sm.emerald > 0.4
+            ? `rgba(28, 168, 122, ${alpha.toFixed(3)})`
+            : `rgba(22, 138, 172, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = state.step === 3 ? 1.75 : 1.4;
+          ctx.stroke();
+        }
+
+        const orbitRadii = [58, 86, 114];
+        orbitRadii.forEach((or, idx) => {
+          const ang = t * (state.step === 3 ? 1.75 : 0.85) * (idx % 2 === 0 ? 1 : -0.8) + idx * 2.1;
+          const ox = cx + Math.cos(ang) * or;
+          const oy = cy + Math.sin(ang) * or * 0.76;
+          ctx.beginPath();
+          ctx.arc(ox, oy, state.step === 3 ? 3.0 : 2.3, 0, Math.PI * 2);
+          ctx.fillStyle = sm.emerald > 0.4
+            ? "rgba(32, 184, 130, 0.75)"
+            : "rgba(24, 152, 190, 0.65)";
+          ctx.fill();
+        });
+
+        for (let k = 0; k < 2; k++) {
+          ctx.beginPath();
+          const yMid = cy + 2 + k * 12;
+          for (let x = 20; x <= w - 20; x += 12) {
+            const u = (x - 20) / (w - 40);
+            const env = Math.sin(u * Math.PI);
+            const y = yMid + Math.sin(x * 0.018 + t * (1.45 + k * 0.35) + k) * 9 * env * (0.65 + sm.amp * 0.5);
+            if (x === 20) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = sm.emerald > 0.4
+            ? "rgba(38, 174, 130, 0.22)"
+            : "rgba(32, 146, 180, 0.20)";
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+        }
+      }
+
+      function drawConcept4(rootEl, canvasEl, sm, ctx, w, h, t) {
+        // Horizontal 3-wave harmonic trails emerging directly from exact right-edge notches of funnel grooves
+        const box = getLogoBox(rootEl, canvasEl, ".c4-logo");
+        const titleH1 = rootEl ? rootEl.querySelector(".c4-brand-row h1") : null;
+        const titleP = rootEl ? rootEl.querySelector(".c4-brand-row p") : null;
+        const cRect = canvasEl.getBoundingClientRect();
+        const scale = cRect.width / (canvasEl.clientWidth || cRect.width) || 1;
+        const textLeft = titleH1 ? (titleH1.getBoundingClientRect().left - cRect.left) / scale : 105;
+        const textRight = Math.max(
+          titleH1 ? (titleH1.getBoundingClientRect().right - cRect.left) / scale : 240,
+          titleP ? (titleP.getBoundingClientRect().right - cRect.left) / scale : 240
+        );
+        const textClearX = Math.min(w - 90, Math.max(245, textRight + 10));
+
+        const notches = box
+          ? [
+              { sx: box.left + box.w * 0.81, by: box.top + box.h * 0.305 },
+              { sx: box.left + box.w * 0.75, by: box.top + box.h * 0.402 },
+              { sx: box.left + box.w * 0.69, by: box.top + box.h * 0.508 },
+            ]
+          : [
+              { sx: 76, by: h * 0.46 },
+              { sx: 72, by: h * 0.54 },
+              { sx: 68, by: h * 0.62 },
+            ];
+
+        const amp = 5.5 + sm.amp * 6.0;
+        const waveSpeed = state.step === 3 ? 2.65 : 1.75;
+
+        notches.forEach(({ sx, by }, idx) => {
+          ctx.beginPath();
+          for (let x = sx; x <= w + 6; x += 6) {
+            const dx = x - sx;
+            const env = Math.min(1, Math.pow(dx / 130, 0.9));
+            const y = by + Math.sin(dx * 0.022 - t * waveSpeed - idx * 0.85) * amp * env;
+            if (x === sx) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+
+          const span = Math.max(100, w - sx);
+          const grad = ctx.createLinearGradient(sx, 0, w, 0);
+          const rgb = sm.emerald > 0.4 ? "24, 166, 124" : "22, 142, 176";
+          const peak = Math.max(0.24, 0.44 - idx * 0.06);
+          const tTextStart = Math.max(0.03, Math.min(0.25, (textLeft - sx - 4) / span));
+          const tClear = Math.min(0.82, Math.max(tTextStart + 0.12, (textClearX - sx) / span));
+          grad.addColorStop(0, `rgba(${rgb}, ${(peak * 0.72).toFixed(3)})`);
+          grad.addColorStop(tTextStart, `rgba(${rgb}, 0.045)`);
+          grad.addColorStop(tClear, `rgba(${rgb}, 0.045)`);
+          grad.addColorStop(Math.min(0.95, tClear + 0.14), `rgba(${rgb}, ${peak.toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${rgb}, ${(peak * 0.80).toFixed(3)})`);
+
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 2.0 - idx * 0.22;
+          ctx.stroke();
+        });
+      }
+
+      function ensureCanvasAnimation() {
+        if (rafId) cancelAnimationFrame(rafId);
+        let lastFrame = 0;
+
+        function drawFrame(now) {
+          rafId = requestAnimationFrame(drawFrame);
+          if (document.hidden) return;
+          if (lastFrame && now - lastFrame < 24) return;
+          lastFrame = now;
+
+          const canvases = Array.from(document.querySelectorAll("[data-canvas-concept]")).filter((c) => c.offsetParent !== null);
+          if (!canvases.length) return;
+
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const targetAmp = state.step === 3 ? 0.72 + (state.progress / 100) * 0.65 : state.step === 4 ? 0.45 : 0.42;
+          const targetEm = state.step === 4 ? 1 : 0;
+          const t = (now - startTs) / 1000;
+
+          for (const canvasEl of canvases) {
+            const id = canvasEl.dataset.canvasConcept;
+            const sm = smoothMap[id];
+            sm.amp += (targetAmp - sm.amp) * 0.08;
+            sm.emerald += (targetEm - sm.emerald) * 0.08;
+
+            const w = canvasEl.clientWidth;
+            const h = canvasEl.clientHeight;
+            if (w < 10 || h < 10) continue;
+            const cw = Math.round(w * dpr);
+            const ch = Math.round(h * dpr);
+            if (canvasEl.width !== cw || canvasEl.height !== ch) {
+              canvasEl.width = cw;
+              canvasEl.height = ch;
+            }
+
+            const ctx = canvasEl.getContext("2d");
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, w, h);
+
+            const rootEl = canvasEl.closest("[data-card-root]");
+            if (id === "1") drawConcept1(rootEl, canvasEl, sm, ctx, w, h, t);
+            else if (id === "2") drawConcept2(rootEl, canvasEl, sm, ctx, w, h, t);
+            else if (id === "3") drawConcept3(rootEl, canvasEl, sm, ctx, w, h, t);
+            else drawConcept4(rootEl, canvasEl, sm, ctx, w, h, t);
+          }
+        }
+
+        rafId = requestAnimationFrame(drawFrame);
+      }
+
+      document.getElementById("previewBar").addEventListener("click", (e) => {
+        const vBtn = e.target.closest("[data-view-btn]");
+        if (vBtn) {
+          state.view = "all";
+          render();
+          return;
+        }
+        const cBtn = e.target.closest("[data-concept-btn]");
+        if (cBtn) {
+          state.view = "single";
+          state.concept = cBtn.dataset.conceptBtn;
+          render();
+          return;
+        }
+        const sBtn = e.target.closest("[data-step-btn]");
+        if (sBtn) {
+          const v = sBtn.dataset.stepBtn;
+          if (v === "auto") runAutoLoop();
+          else if (v === "3p") goToStep(3, { pauseAt: 62 });
+          else goToStep(Number(v));
+        }
+      });
+
+      stageWrapEl.addEventListener("click", (e) => {
+        const focusBtn = e.target.closest("[data-concept-btn]");
+        if (focusBtn) {
+          state.view = "single";
+          state.concept = focusBtn.dataset.conceptBtn;
+          render();
+          return;
+        }
+        const act = e.target.closest("[data-action]")?.dataset.action;
+        if (!act) return;
+        if (act === "to-step-1") goToStep(1);
+        else if (act === "to-step-2") goToStep(2);
+        else if (act === "start-install") startSim();
+        else if (act === "change-path") {
+          state.autoLoop = false;
+          stopSim();
+          state.pathIndex = (state.pathIndex + 1) % INSTALL_PATHS.length;
+          render();
+          showToast("Install path changed");
+        } else if (act === "toggle-shortcut") {
+          state.autoLoop = false;
+          stopSim();
+          state.desktopShortcut = !state.desktopShortcut;
+          render();
+        } else if (act === "get-extension") showToast("Opens Chrome Web Store extension page");
+        else if (act === "launch-app") showToast("Launches installed SignalField.exe");
+        else if (act === "min-win") showToast("Simulated minimize");
+        else if (act === "close-win") showToast("Simulated close");
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) ensureCanvasAnimation();
+      });
+
+      runAutoLoop();
+    })();
+  </script>
+</body>
+</html>

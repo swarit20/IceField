@@ -1,0 +1,67 @@
+{
+  "productName": "SignalField",
+  "version": "1.0.0",
+  "identifier": "com.signalfield.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:5174",
+    "beforeBuildCommand": "npm run build && node scripts/build-native-host.mjs",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "SignalField",
+        "width": 1100,
+        "height": 760,
+        "minWidth": 650,
+        "minHeight": 510,
+        "create": false,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "backgroundColor": "#00000000",
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
+  "bundle": {
+    "resources": {
+      "windows/signalfield.chromium.json": "signalfield.chromium.json",
+      "windows/signalfield.mozilla.json": "signalfield.mozilla.json",
+      "../extension/": "browser-extension/",
+      "windows/generated/swiftfetch-native-host.exe": "swiftfetch-native-host.exe",
+      "windows/native-host.template.json": "native-host.template.json",
+      "windows/generated/browser-extension-firefox/": "browser-extension-firefox/"
+    },
+    "active": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "targets": [],
+    "useLocalToolsDir": true,
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller"
+      }
+    }
+  },
+  "mainBinaryName": "SignalField"
+}

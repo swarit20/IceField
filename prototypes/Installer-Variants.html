@@ -1,0 +1,1511 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignalField Installer — 5 Design & Copy Variants</title>
+  <style>
+    :root {
+      --sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+      --stage-bg: radial-gradient(circle at 22% 16%, #d9eff6 0%, #c4e2ec 42%, #b5d5e2 100%);
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      background: var(--stage-bg);
+      color: #0b2c3d;
+      transition: background 260ms ease;
+    }
+
+    body[data-variant="2"] {
+      background: radial-gradient(circle at 24% 18%, #e4f4f9 0%, #c6e6f0 48%, #a9d5e4 100%);
+    }
+
+    body[data-variant="3"] {
+      background: radial-gradient(circle at 24% 16%, #e7faf6 0%, #cceee8 52%, #b5e3dc 100%);
+    }
+
+    body[data-variant="4"] {
+      background: radial-gradient(circle at 20% 20%, #eef7f9 0%, #dcecf1 54%, #cde3ea 100%);
+    }
+
+    body[data-variant="5"] {
+      background: radial-gradient(circle at 26% 18%, #dce5ea 0%, #c4d3dc 50%, #b1c4cf 100%);
+    }
+
+    /* ── Outer Prototype Workbench Bar ── */
+    .workbench {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 18px 20px 28px;
+      gap: 18px;
+    }
+
+    .topbar {
+      width: min(1080px, 100%);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      padding: 10px 14px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.78);
+      border: 1px solid rgba(90, 152, 178, 0.34);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.94),
+        0 8px 24px rgba(10, 48, 66, 0.10);
+      backdrop-filter: blur(12px);
+    }
+
+    .tb-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tb-label {
+      font: 700 10px var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #3a687d;
+      margin-right: 4px;
+    }
+
+    .tb-pill {
+      appearance: none;
+      border: 1px solid rgba(86, 152, 178, 0.34);
+      background: linear-gradient(to bottom, rgba(255, 255, 255, 0.94), rgba(232, 246, 252, 0.86));
+      color: #14445a;
+      font: 600 11.5px var(--sans);
+      height: 29px;
+      padding: 0 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      transition: transform 120ms ease, background 150ms ease, border-color 150ms ease, color 150ms ease;
+    }
+
+    .tb-pill:hover {
+      transform: translateY(-0.5px);
+      border-color: rgba(30, 134, 166, 0.56);
+    }
+
+    .tb-pill.is-active {
+      color: #ffffff;
+      border-color: #0e6f8c;
+      background: linear-gradient(to bottom, #2ca4be 0%, #157c9a 55%, #116b87 100%);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.42),
+        0 3px 10px rgba(17, 107, 135, 0.28);
+    }
+
+    .tb-sim {
+      color: #113a18;
+      border-color: rgba(74, 154, 58, 0.65);
+      background: linear-gradient(to bottom, #f2ffe0, #c4ec96);
+    }
+
+    /* ── Stage & Exact 568×412 Frameless Installer Window ── */
+    .stage-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      width: 100%;
+    }
+
+    .installer-shell {
+      width: 568px;
+      height: 412px;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow:
+        0 24px 60px rgba(7, 36, 52, 0.22),
+        0 4px 14px rgba(7, 36, 52, 0.12);
+      position: relative;
+      transition: box-shadow 220ms ease;
+    }
+
+    .stage-meta {
+      width: 568px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 11.5px;
+      color: #355e72;
+      padding: 0 4px;
+    }
+
+    .stage-meta strong {
+      color: inherit;
+      font-weight: 650;
+    }
+
+    .dim-pill {
+      font: 600 10.5px var(--mono);
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.55);
+      border: 1px solid rgba(86, 152, 178, 0.30);
+    }
+
+    /* ══════════════════════════════════════════════════════════════
+       BASE INSTALLER ARCHITECTURE (Exact 568×412 Proportions)
+       ══════════════════════════════════════════════════════════════ */
+    .streamline-root {
+      --ink: #0b2f42;
+      --ink-soft: #3a6073;
+      --eyebrow: #146f8a;
+      --shell-bg: #ffffff;
+      --shell-border: rgba(102, 168, 194, 0.42);
+      --deck-bg: linear-gradient(128deg, #ffffff 0%, #e7f6fb 56%, #cfeef7 100%);
+      --deck-ready-bg: linear-gradient(128deg, #ffffff 0%, #e9fbf3 56%, #cdeee0 100%);
+      --deck-border: rgba(94, 166, 194, 0.32);
+      --main-bg: #ffffff;
+      --footer-bg: #ffffff;
+      --footer-border: rgba(102, 168, 194, 0.14);
+      --badge-bg: rgba(244, 251, 255, 0.92);
+      --badge-border: rgba(92, 164, 192, 0.40);
+      --badge-ink: #145a74;
+      --chip-bg: linear-gradient(to bottom, #fafdff, #eef8fc);
+      --chip-border: rgba(96, 166, 194, 0.36);
+      --chip-ink: #124d64;
+      --card-bg: linear-gradient(to bottom, #ffffff, #f2f9fc);
+      --card-border: rgba(96, 164, 192, 0.34);
+      --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      --note-bg: rgba(230, 246, 253, 0.84);
+      --note-border: rgba(96, 168, 196, 0.36);
+      --note-ink: #144e67;
+      --ready-bg: linear-gradient(135deg, rgba(236, 252, 245, 0.96), rgba(222, 247, 239, 0.90));
+      --ready-border: rgba(58, 178, 134, 0.42);
+      --ready-ink: #0f3f36;
+      --dot-idle: #cde3ed;
+      --dot-active: #15829f;
+      --dot-done: #3eb86c;
+      --track-bg: linear-gradient(to bottom, #bdd7e2, #ddf0f6 55%, #f4fbfd);
+      --track-border: rgba(82, 150, 176, 0.46);
+      --fill-grad:
+        linear-gradient(to bottom, rgba(244, 255, 224, 0.86) 0%, rgba(198, 244, 148, 0.52) 44%, transparent 50%, rgba(36, 144, 86, 0.16) 70%, rgba(235, 255, 198, 0.52) 100%),
+        linear-gradient(90deg, #168f8c 0%, #3ab56d 58%, #82d442 100%);
+      --win-btn-bg: linear-gradient(to bottom, rgba(255, 255, 255, 0.96), rgba(226, 245, 252, 0.88));
+      --win-btn-border: rgba(88, 152, 178, 0.34);
+      --win-btn-ink: #1f4f64;
+      --primary-ink: #11360c;
+      --primary-border: rgba(92, 154, 62, 0.82);
+      --primary-bg: linear-gradient(to bottom, rgba(247, 255, 226, 0.98) 0%, rgba(204, 240, 148, 0.95) 47%, rgba(152, 212, 92, 0.94) 51%, rgba(196, 236, 142, 0.98) 100%);
+      --primary-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.96), inset 0 -1px 2px rgba(64, 128, 28, 0.24), 0 5px 14px rgba(62, 128, 38, 0.22);
+      --aqua-ink: #0d3a4e;
+      --aqua-border: rgba(88, 162, 192, 0.54);
+      --aqua-bg: linear-gradient(to bottom, rgba(255, 255, 255, 0.98) 0%, rgba(224, 246, 254, 0.90) 47%, rgba(190, 230, 246, 0.88) 51%, rgba(232, 250, 255, 0.96) 100%);
+      --aqua-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.98), 0 4px 10px rgba(14, 82, 114, 0.12);
+      --ghost-ink: #345c70;
+      --ghost-border: rgba(86, 148, 176, 0.34);
+      --ghost-bg: rgba(255, 255, 255, 0.86);
+      --wave-rgb: 20, 138, 174;
+      --wave-ready-rgb: 22, 162, 120;
+
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      background: var(--shell-bg);
+      border: 1px solid var(--shell-border);
+      border-radius: 14px;
+      color: var(--ink);
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* ── Variant 2: Pearl Glass Specular (Light Frosted Aero) ── */
+    .streamline-root[data-variant="2"] {
+      --ink: #083344;
+      --ink-soft: #2e5d70;
+      --eyebrow: #0d7490;
+      --shell-bg: linear-gradient(155deg, #f8fdff 0%, #e7f6fb 100%);
+      --shell-border: rgba(255, 255, 255, 0.86);
+      --deck-bg: linear-gradient(132deg, rgba(255, 255, 255, 0.96) 0%, rgba(227, 247, 253, 0.88) 54%, rgba(196, 236, 248, 0.82) 100%);
+      --deck-ready-bg: linear-gradient(132deg, rgba(255, 255, 255, 0.96) 0%, rgba(228, 251, 242, 0.90) 58%, rgba(195, 241, 224, 0.85) 100%);
+      --deck-border: rgba(132, 198, 220, 0.40);
+      --main-bg: linear-gradient(180deg, rgba(252, 254, 255, 0.88) 0%, rgba(240, 250, 254, 0.92) 100%);
+      --footer-bg: rgba(246, 252, 255, 0.95);
+      --footer-border: rgba(132, 198, 220, 0.24);
+      --badge-bg: rgba(255, 255, 255, 0.94);
+      --badge-border: rgba(114, 188, 212, 0.48);
+      --badge-ink: #0b5d77;
+      --chip-bg: linear-gradient(to bottom, rgba(255, 255, 255, 0.98), rgba(226, 246, 253, 0.84));
+      --chip-border: rgba(110, 186, 212, 0.44);
+      --chip-ink: #0b4c63;
+      --card-bg: linear-gradient(to bottom, rgba(255, 255, 255, 0.96), rgba(232, 247, 253, 0.82));
+      --card-border: rgba(116, 188, 214, 0.44);
+      --card-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 1), 0 4px 12px rgba(12, 74, 98, 0.06);
+      --note-bg: rgba(255, 255, 255, 0.86);
+      --note-border: rgba(108, 184, 210, 0.44);
+      --note-ink: #0c4b62;
+      --primary-ink: #063547;
+      --primary-border: rgba(34, 152, 186, 0.72);
+      --primary-bg: linear-gradient(to bottom, #ffffff 0%, #c8f1fc 46%, #8edcf2 52%, #cef4fe 100%);
+      --primary-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 1), inset 0 -1px 2px rgba(14, 108, 140, 0.20), 0 6px 15px rgba(20, 124, 156, 0.20);
+      --wave-rgb: 14, 148, 184;
+    }
+
+    /* ── Variant 3: Seafoam Aqua Glass (Fresh Light Mint-Teal Aero) ── */
+    .streamline-root[data-variant="3"] {
+      --ink: #09353b;
+      --ink-soft: #2d666e;
+      --eyebrow: #0e7c7b;
+      --shell-bg: #f6fdfc;
+      --shell-border: rgba(68, 172, 162, 0.42);
+      --deck-bg: linear-gradient(130deg, #ffffff 0%, #e4faf6 54%, #c6f1ea 100%);
+      --deck-ready-bg: linear-gradient(130deg, #ffffff 0%, #e6fbf2 54%, #c4f2df 100%);
+      --deck-border: rgba(68, 172, 162, 0.28);
+      --main-bg: linear-gradient(180deg, #fbfffe 0%, #f1fbf9 100%);
+      --footer-bg: #f4fcfb;
+      --footer-border: rgba(68, 172, 162, 0.16);
+      --badge-bg: rgba(242, 253, 251, 0.94);
+      --badge-border: rgba(68, 172, 162, 0.38);
+      --badge-ink: #0d6668;
+      --chip-bg: linear-gradient(to bottom, #ffffff, #e8f8f5);
+      --chip-border: rgba(74, 176, 166, 0.36);
+      --chip-ink: #0c5558;
+      --card-bg: linear-gradient(to bottom, #ffffff, #ecf9f6);
+      --card-border: rgba(76, 176, 166, 0.34);
+      --card-shadow: inset 0 1px 0 #ffffff, 0 3px 10px rgba(14, 92, 88, 0.05);
+      --note-bg: rgba(226, 249, 244, 0.84);
+      --note-border: rgba(72, 174, 164, 0.36);
+      --note-ink: #0c5558;
+      --dot-active: #0d8b88;
+      --dot-done: #32b878;
+      --primary-ink: #083b28;
+      --primary-border: rgba(52, 158, 108, 0.78);
+      --primary-bg: linear-gradient(to bottom, #f2fff8 0%, #bdf2d6 48%, #7edfa9 52%, #b6efd1 100%);
+      --primary-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.96), 0 5px 14px rgba(32, 148, 102, 0.18);
+      --wave-rgb: 18, 156, 146;
+      --wave-ready-rgb: 24, 164, 114;
+    }
+
+    /* ── Variant 4: Mist Horizon Minimal (Ultra-Clean Studio Aero) ── */
+    .streamline-root[data-variant="4"] {
+      --ink: #0e2d3b;
+      --ink-soft: #4a6f7f;
+      --eyebrow: #1d758c;
+      --shell-bg: #f8fcfd;
+      --shell-border: rgba(22, 108, 134, 0.20);
+      --deck-bg: linear-gradient(135deg, #fbfefe 0%, #eef7f9 62%, #e2f1f5 100%);
+      --deck-ready-bg: linear-gradient(135deg, #fbfefe 0%, #eefaf5 62%, #dff4ec 100%);
+      --deck-border: rgba(22, 108, 134, 0.14);
+      --main-bg: #fafdfe;
+      --footer-bg: #fafdfe;
+      --footer-border: rgba(22, 108, 134, 0.10);
+      --badge-bg: rgba(255, 255, 255, 0.88);
+      --badge-border: rgba(22, 108, 134, 0.18);
+      --badge-ink: #276478;
+      --chip-bg: #ffffff;
+      --chip-border: rgba(22, 108, 134, 0.18);
+      --chip-ink: #1e5669;
+      --card-bg: #ffffff;
+      --card-border: rgba(22, 108, 134, 0.16);
+      --card-shadow: 0 2px 8px rgba(14, 58, 76, 0.04);
+      --note-bg: rgba(235, 246, 249, 0.72);
+      --note-border: rgba(22, 108, 134, 0.16);
+      --note-ink: #235b6e;
+      --primary-ink: #ffffff;
+      --primary-border: #116f88;
+      --primary-bg: linear-gradient(to bottom, #249ab4 0%, #157d97 100%);
+      --primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 12px rgba(21, 125, 151, 0.22);
+      --aqua-ink: #114c5f;
+      --aqua-border: rgba(22, 108, 134, 0.24);
+      --aqua-bg: #ffffff;
+      --aqua-shadow: 0 2px 6px rgba(14, 58, 76, 0.06);
+      --ghost-ink: #466e7e;
+      --ghost-border: rgba(22, 108, 134, 0.18);
+      --ghost-bg: transparent;
+      --dot-active: #167f99;
+      --wave-rgb: 36, 140, 166;
+    }
+
+    /* ── Variant 5: Studio Chrome & Teal (Refined Glass Hardware Feel) ── */
+    .streamline-root[data-variant="5"] {
+      --ink: #0f2936;
+      --ink-soft: #435c6b;
+      --eyebrow: #136c82;
+      --shell-bg: #f4f7f9;
+      --shell-border: rgba(114, 136, 150, 0.45);
+      --deck-bg: linear-gradient(180deg, #fafcfd 0%, #eaf0f4 52%, #dde7ec 100%);
+      --deck-ready-bg: linear-gradient(180deg, #fafefd 0%, #e6f4ef 52%, #d6ece4 100%);
+      --deck-border: rgba(118, 146, 162, 0.38);
+      --main-bg: linear-gradient(180deg, #f8fafb 0%, #f1f5f8 100%);
+      --footer-bg: linear-gradient(180deg, #eef3f6 0%, #e5edf1 100%);
+      --footer-border: rgba(118, 146, 162, 0.28);
+      --badge-bg: linear-gradient(to bottom, #ffffff, #e5edf2);
+      --badge-border: rgba(116, 144, 160, 0.44);
+      --badge-ink: #274a5d;
+      --chip-bg: linear-gradient(to bottom, #ffffff, #e9f0f4);
+      --chip-border: rgba(116, 146, 162, 0.40);
+      --chip-ink: #1a4457;
+      --card-bg: linear-gradient(to bottom, #ffffff, #edf2f6);
+      --card-border: rgba(120, 148, 164, 0.38);
+      --card-shadow: inset 0 1px 0 #ffffff, 0 2px 6px rgba(14, 38, 52, 0.06);
+      --note-bg: linear-gradient(to bottom, #f4f9fb, #e5f1f6);
+      --note-border: rgba(88, 150, 174, 0.38);
+      --note-ink: #17495e;
+      --primary-ink: #ffffff;
+      --primary-border: #0e5f76;
+      --primary-bg: linear-gradient(to bottom, #35acc4 0%, #17839e 49%, #116f88 51%, #1b8aa4 100%);
+      --primary-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.50), inset 0 -1px 2px rgba(7, 56, 72, 0.35), 0 5px 14px rgba(16, 102, 126, 0.28);
+      --aqua-ink: #153c4e;
+      --aqua-border: rgba(114, 144, 160, 0.54);
+      --aqua-bg: linear-gradient(to bottom, #ffffff 0%, #eef3f6 48%, #dce5eb 52%, #edf2f6 100%);
+      --aqua-shadow: inset 0 1.5px 0 #ffffff, 0 3px 8px rgba(18, 46, 62, 0.10);
+      --ghost-ink: #3c5868;
+      --ghost-border: rgba(116, 142, 158, 0.36);
+      --ghost-bg: linear-gradient(to bottom, #ffffff, #edf2f5);
+      --dot-active: #147c96;
+      --wave-rgb: 26, 128, 156;
+    }
+
+    /* ── Header Deck ── */
+    .c4-deck {
+      position: relative;
+      padding: 12px 18px 14px 22px;
+      background: var(--deck-bg);
+      border-bottom: 1px solid var(--deck-border);
+      overflow: hidden;
+      flex: none;
+    }
+
+    .streamline-root[data-step="4"] .c4-deck {
+      background: var(--deck-ready-bg);
+    }
+
+    .c4-deck::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 1px;
+      background: rgba(255, 255, 255, 0.85);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .c4-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .c4-deck-top {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .c4-badge {
+      font: 600 10px var(--mono);
+      color: var(--badge-ink);
+      background: var(--badge-bg);
+      border: 1px solid var(--badge-border);
+      padding: 3px 10px;
+      border-radius: 999px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+      letter-spacing: 0.01em;
+    }
+
+    .win-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      position: relative;
+      z-index: 6;
+    }
+
+    .win-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 1px solid var(--win-btn-border);
+      background: var(--win-btn-bg);
+      color: var(--win-btn-ink);
+      display: grid;
+      place-items: center;
+      font: 700 12px/1 var(--sans);
+      cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+      transition: transform 120ms ease, filter 140ms ease, opacity 140ms ease;
+    }
+
+    .win-btn:hover:not(:disabled) {
+      transform: translateY(-0.5px);
+      filter: brightness(1.06);
+    }
+
+    .win-btn.close:hover:not(:disabled) {
+      color: #9f1239;
+      border-color: rgba(225, 29, 72, 0.42);
+      background: linear-gradient(to bottom, #fff5f6, #ffe0e5);
+    }
+
+    .win-btn:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+
+    .c4-brand-row {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .c4-logo {
+      width: 62px;
+      height: 62px;
+      object-fit: contain;
+      display: block;
+      flex: none;
+      filter: drop-shadow(0 5px 10px rgba(10, 52, 72, 0.22));
+      pointer-events: none;
+    }
+
+    .c4-brand-text {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .h1-title {
+      margin: 0 0 2px;
+      font: 700 21px/1.16 var(--sans);
+      letter-spacing: -0.024em;
+      color: var(--ink);
+    }
+
+    .sub-line {
+      margin: 0;
+      font-size: 12.2px;
+      line-height: 1.4;
+      color: var(--ink-soft);
+      max-width: 420px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ── Main Content Area ── */
+    .c4-main {
+      flex: 1;
+      padding: 14px 22px 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 9px;
+      background: var(--main-bg);
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .streamline-root[data-variant="4"] .c4-main {
+      padding: 16px 26px 10px;
+      gap: 11px;
+    }
+
+    .eyebrow {
+      font: 700 10px var(--mono);
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--eyebrow);
+    }
+
+    .body-copy {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--ink-soft);
+    }
+
+    .c4-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font: 600 10.6px var(--sans);
+      color: var(--chip-ink);
+      background: var(--chip-bg);
+      border: 1px solid var(--chip-border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    }
+
+    .streamline-root[data-variant="3"] .chip {
+      font-family: var(--mono);
+      font-size: 10px;
+      box-shadow: inset 0 1px 0 rgba(145, 234, 250, 0.14);
+    }
+
+    .chip-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--eyebrow);
+      flex: none;
+    }
+
+    /* ── Feature Mini-Grid (Welcome Step) ── */
+    .welcome-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      margin-top: 2px;
+    }
+
+    .mini-feat {
+      padding: 7px 10px;
+      border-radius: 11px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      box-shadow: var(--card-shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .mini-feat strong {
+      font-size: 11.4px;
+      font-weight: 650;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .mini-feat .spec-tag {
+      font: 650 9.5px var(--mono);
+      color: var(--eyebrow);
+      opacity: 0.92;
+    }
+
+    .mini-feat span {
+      font-size: 10.6px;
+      line-height: 1.35;
+      color: var(--ink-soft);
+    }
+
+    /* ── Step 2: Path & Options ── */
+    .path-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px 6px 12px;
+      border-radius: 12px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      box-shadow: var(--card-shadow);
+    }
+
+    .path-text {
+      flex: 1;
+      min-width: 0;
+      font: 550 11.2px var(--mono);
+      color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      box-shadow: var(--card-shadow);
+    }
+
+    .toggle-row strong {
+      display: block;
+      font-size: 12px;
+      font-weight: 630;
+      color: var(--ink);
+    }
+
+    .toggle-row small {
+      display: block;
+      font-size: 10.7px;
+      color: var(--ink-soft);
+      margin-top: 1px;
+    }
+
+    .aero-switch {
+      appearance: none;
+      flex: none;
+      position: relative;
+      width: 40px;
+      height: 22px;
+      border-radius: 999px;
+      border: 1px solid rgba(90, 152, 178, 0.44);
+      background: linear-gradient(to bottom, #c5dbe4, #e1eff5);
+      cursor: pointer;
+      padding: 0;
+      box-shadow: inset 0 1px 3px rgba(18, 62, 82, 0.18);
+      transition: background 180ms ease, border-color 180ms ease;
+    }
+
+    .aero-switch[aria-checked="true"] {
+      border-color: rgba(68, 156, 52, 0.78);
+      background: linear-gradient(to bottom, #b7e97a, #5bb342);
+    }
+
+    .aero-switch::after {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: linear-gradient(to bottom, #ffffff, #edf6fa);
+      box-shadow: 0 2px 5px rgba(10, 48, 66, 0.28);
+      transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .aero-switch[aria-checked="true"]::after {
+      transform: translateX(18px);
+    }
+
+    .bridge-note {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 11px;
+      border-radius: 11px;
+      font-size: 11.2px;
+      line-height: 1.38;
+      color: var(--note-ink);
+      background: var(--note-bg);
+      border: 1px solid var(--note-border);
+    }
+
+    .bridge-icon {
+      width: 18px;
+      height: 18px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      flex: none;
+      font-size: 11px;
+      background: rgba(25, 134, 163, 0.14);
+      color: var(--eyebrow);
+    }
+
+    /* ── Step 3: Progress + Live Feature Carousel ── */
+    .progress-wrap {
+      display: grid;
+      gap: 7px;
+    }
+
+    .progress-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .progress-status {
+      font-size: 12.2px;
+      font-weight: 620;
+      color: var(--ink);
+    }
+
+    .progress-pct {
+      font: 700 16px var(--mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--eyebrow);
+    }
+
+    .progress-track {
+      position: relative;
+      height: 11px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--track-bg);
+      border: 1px solid var(--track-border);
+      box-shadow: inset 0 1.5px 3px rgba(12, 54, 74, 0.18);
+    }
+
+    .progress-fill {
+      position: relative;
+      height: 100%;
+      width: 100%;
+      transform-origin: left center;
+      border-radius: 999px;
+      background: var(--fill-grad);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      will-change: transform;
+      overflow: hidden;
+      transition: transform 200ms ease-out;
+    }
+
+    .progress-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(108deg, transparent 20%, rgba(255, 255, 255, 0.62) 48%, rgba(255, 255, 255, 0.14) 56%, transparent 74%);
+      animation: sheenSweep 2.1s ease-in-out infinite;
+      will-change: transform;
+    }
+
+    @keyframes sheenSweep {
+      0% { transform: translateX(-110%); }
+      85%, 100% { transform: translateX(110%); }
+    }
+
+    .install-note {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 11px;
+      font-size: 11.4px;
+      line-height: 1.4;
+      color: var(--note-ink);
+      background: var(--note-bg);
+      border: 1px solid var(--note-border);
+    }
+
+    /* ── Step 4: Ready to Launch ── */
+    .ready-callout {
+      padding: 11px 13px;
+      border-radius: 12px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--ready-ink);
+      background: var(--ready-bg);
+      border: 1px solid var(--ready-border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .pill-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font: 650 10.8px var(--sans);
+      color: #124620;
+      background: linear-gradient(to bottom, #f2ffe2, #ccf2a2);
+      border: 1px solid rgba(94, 162, 64, 0.56);
+      vertical-align: baseline;
+    }
+
+    .pill-inline i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #3eb52e;
+      display: inline-block;
+    }
+
+    .sub-link-btn {
+      align-self: flex-start;
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--eyebrow);
+      font: 600 11.2px var(--sans);
+      cursor: pointer;
+      padding: 2px 8px;
+      margin-left: -8px;
+      border-radius: 999px;
+    }
+
+    .sub-link-btn:hover {
+      background: rgba(88, 178, 206, 0.16);
+      text-decoration: underline;
+    }
+
+    /* ── Footer ── */
+    .c4-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 22px 15px;
+      background: var(--footer-bg);
+      border-top: 1px solid var(--footer-border);
+      flex: none;
+    }
+
+    .c4-dots {
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .c4-dots span {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--dot-idle);
+      transition: width 180ms ease, background 180ms ease;
+    }
+
+    .c4-dots span.is-done { background: var(--dot-done); }
+    .c4-dots span.is-active { width: 20px; border-radius: 999px; background: var(--dot-active); }
+
+    .c4-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* ── Buttons ── */
+    .btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 17px;
+      border-radius: 999px;
+      font: 620 12.2px var(--sans);
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 140ms ease, box-shadow 150ms ease;
+    }
+
+    .btn:active:not(:disabled) { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.48; cursor: default; }
+
+    .btn-primary {
+      color: var(--primary-ink);
+      border: 1px solid var(--primary-border);
+      background: var(--primary-bg);
+      box-shadow: var(--primary-shadow);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-1px);
+      filter: brightness(1.03);
+    }
+
+    .btn-aqua {
+      color: var(--aqua-ink);
+      border: 1px solid var(--aqua-border);
+      background: var(--aqua-bg);
+      box-shadow: var(--aqua-shadow);
+    }
+
+    .btn-aqua:hover:not(:disabled) {
+      transform: translateY(-1px);
+      filter: brightness(1.03);
+    }
+
+    .btn-ghost {
+      color: var(--ghost-ink);
+      border: 1px solid var(--ghost-border);
+      background: var(--ghost-bg);
+      height: 32px;
+      padding: 0 13px;
+      font-size: 11.8px;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      filter: brightness(1.06);
+    }
+
+    .btn-compact {
+      height: 27px;
+      padding: 0 11px;
+      font-size: 11.2px;
+    }
+  </style>
+</head>
+<body data-variant="1">
+  <div class="workbench">
+    <nav class="topbar" aria-label="Installer Variant Controls">
+      <div class="tb-group" id="variantGroup">
+        <span class="tb-label">Variant</span>
+        <button type="button" class="tb-pill is-active" data-set-variant="1">1. Aero Ocean Core</button>
+        <button type="button" class="tb-pill" data-set-variant="2">2. Pearl Glass</button>
+        <button type="button" class="tb-pill" data-set-variant="3">3. Seafoam Aqua</button>
+        <button type="button" class="tb-pill" data-set-variant="4">4. Mist Minimal</button>
+        <button type="button" class="tb-pill" data-set-variant="5">5. Studio Chrome</button>
+      </div>
+      <div class="tb-group" id="stepGroup">
+        <span class="tb-label">Step</span>
+        <button type="button" class="tb-pill is-active" data-set-step="1">1. Welcome</button>
+        <button type="button" class="tb-pill" data-set-step="2">2. Setup</button>
+        <button type="button" class="tb-pill" data-set-step="3">3. Installing</button>
+        <button type="button" class="tb-pill" data-set-step="4">4. Ready</button>
+        <button type="button" class="tb-pill tb-sim" id="simBtn">▶ Simulate Install Progress</button>
+      </div>
+    </nav>
+
+    <div class="stage-wrap">
+      <div class="installer-shell">
+        <div id="installerRoot" class="streamline-root" data-variant="1" data-step="1">
+          <header class="c4-deck">
+            <canvas id="waveCanvas" class="c4-canvas"></canvas>
+            <div class="c4-deck-top">
+              <span id="deckBadge" class="c4-badge">SignalField · v0.1.22</span>
+              <div class="win-controls">
+                <button type="button" class="win-btn" aria-label="Minimize">–</button>
+                <button type="button" id="closeBtn" class="win-btn close" aria-label="Close">×</button>
+              </div>
+            </div>
+            <div class="c4-brand-row">
+              <img class="c4-logo" src="data:image/png;base64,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" alt="SignalField" />
+              <div class="c4-brand-text">
+                <h1 id="deckTitle" class="h1-title">SignalField</h1>
+                <p id="deckSub" class="sub-line"></p>
+              </div>
+            </div>
+          </header>
+
+          <main id="deckMain" class="c4-main"></main>
+
+          <footer class="c4-footer">
+            <div id="deckDots" class="c4-dots"></div>
+            <div id="deckActions" class="c4-actions"></div>
+          </footer>
+        </div>
+      </div>
+
+      <div class="stage-meta">
+        <span id="variantSummary"></span>
+        <span class="dim-pill">568 × 412 px · Frameless</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const VARIANTS = {
+        1: {
+          name: "Aero Ocean Core",
+          summary: "Classic ocean-teal Liquid Glass with green Aero CTA",
+          badge: "SignalField · v0.1.22",
+          deckSub: "Fast downloads, split archives & browser sync",
+          readyTitle: "SignalField is ready",
+          welcomeEyebrow: "Ready to Speed Up Downloads",
+          welcomeBody: "Splits downloads for full speed, unpacks split archives automatically, and resumes safely if Wi-Fi drops.",
+          chips: ["Full-Speed Streams", "Auto-Unpack .rar/.001", "Safe Resume", "Chrome & Firefox Sync"],
+          setupEyebrow: "Install Folder",
+          shortcutTitle: "Desktop & Start Menu shortcuts",
+          shortcutSub: "Quick icons to open SignalField",
+          bridgeNote: "Connects to Chrome, Edge & Firefox automatically.",
+          installEyebrow: "Installing v0.1.22",
+          readyEyebrow: "All Set",
+          readyHtml: `SignalField is installed. Add the browser extension and check <span class="pill-inline"><i></i>Connected</span> in the top bar.`,
+          ctaNext: "Continue →",
+          ctaInstall: "Install",
+          ctaLaunch: "Launch SignalField",
+          ctaExt: "Get Extension",
+        },
+
+        2: {
+          name: "Pearl Glass Specular",
+          summary: "Bright frosted pearl-white & ice-cyan glass",
+          badge: "SignalField · v0.1.22",
+          deckSub: "Fast downloads with built-in archive & safety checks",
+          readyTitle: "Ready on your PC",
+          welcomeEyebrow: "Simple & Safe",
+          welcomeBody: "Downloads big files fast, checks free space first, and scans finished files with your local antivirus.",
+          chips: ["Auto-Unpack Archives", "Pixeldrain & GoFile", "Antivirus Scan", "0% Idle CPU"],
+          setupEyebrow: "Choose Folder",
+          shortcutTitle: "Add Desktop shortcuts",
+          shortcutSub: "Pin SignalField for quick access",
+          bridgeNote: "Auto-links Chrome, Edge, Brave & Firefox.",
+          installEyebrow: "Setting Up v0.1.22",
+          readyEyebrow: "Done",
+          readyHtml: `Installed and verified. Add the browser extension and look for <span class="pill-inline"><i></i>Connected</span>.`,
+          ctaNext: "Next →",
+          ctaInstall: "Install Now",
+          ctaLaunch: "Open SignalField",
+          ctaExt: "Install Extension",
+        },
+
+        3: {
+          name: "Seafoam Aqua",
+          summary: "Fresh light mint-teal Y2K Aero glass",
+          badge: "SignalField · v0.1.22",
+          deckSub: "Fast parallel downloads & live speed waves",
+          readyTitle: "SignalField is ready",
+          welcomeEyebrow: "Fast & Clean",
+          welcomeBody: "Saturates your internet speed, never loses progress on a drop, and shows live speed on a 3D wave graph.",
+          chips: ["Parallel Streams", "Never Lose Progress", "Split Archives", "Live 3D Graph"],
+          setupEyebrow: "Install Location",
+          shortcutTitle: "Desktop & Start Menu shortcuts",
+          shortcutSub: "Easy launch anytime, zero background drag",
+          bridgeNote: "Automatically sets up Chrome & Firefox capture.",
+          installEyebrow: "Installing v0.1.22",
+          readyEyebrow: "Ready to Go",
+          readyHtml: `You're ready! Add the browser extension and check <span class="pill-inline"><i></i>Connected</span> to catch links.`,
+          ctaNext: "Next →",
+          ctaInstall: "Install SignalField",
+          ctaLaunch: "Launch SignalField",
+          ctaExt: "Get Extension",
+        },
+
+        4: {
+          name: "Mist Horizon Minimal",
+          summary: "Airy misty-teal glass with thin hairlines",
+          badge: "SignalField 0.1.22",
+          deckSub: "Fast downloads. Zero clutter.",
+          readyTitle: "SignalField is ready",
+          welcomeEyebrow: "Highlights",
+          welcomeBody: "Fast multi-stream downloads, automatic archive unpacking, and browser capture in one clean app.",
+          chips: ["Multi-Stream", "Safe Resume", "Auto-Unpack", "0% Idle CPU"],
+          setupEyebrow: "Install Path",
+          shortcutTitle: "Desktop shortcuts",
+          shortcutSub: "Quick launch icon",
+          bridgeNote: "Auto-connects Chrome, Edge & Firefox.",
+          installEyebrow: "Installing 0.1.22",
+          readyEyebrow: "Complete",
+          readyHtml: `Installed. Add the extension and check <span class="pill-inline"><i></i>Connected</span> in SignalField.`,
+          ctaNext: "Next →",
+          ctaInstall: "Install",
+          ctaLaunch: "Launch",
+          ctaExt: "Get Extension",
+        },
+
+        5: {
+          name: "Studio Chrome & Teal",
+          summary: "Brushed-silver finish with ocean-teal glass CTA",
+          badge: "SignalField · v0.1.22",
+          deckSub: "Reliable big downloads & browser capture",
+          readyTitle: "SignalField is installed",
+          welcomeEyebrow: "Built for Big Files",
+          welcomeBody: "Handles large downloads and split archives without slowing down your PC, with automatic browser capture.",
+          chips: ["Full Speed", "Crash-Safe Resume", "Split Archives", "Defender / Kaspersky"],
+          setupEyebrow: "Folder & Shortcuts",
+          shortcutTitle: "Create Desktop & Start Menu shortcuts",
+          shortcutSub: "Quick launch with zero background bloat",
+          bridgeNote: "Links Chrome, Edge & Firefox with free-space checks ready.",
+          installEyebrow: "Installing v0.1.22",
+          readyEyebrow: "Ready",
+          readyHtml: `Setup complete. Add the browser extension and check <span class="pill-inline"><i></i>Connected</span> to send downloads here.`,
+          ctaNext: "Continue →",
+          ctaInstall: "Install SignalField",
+          ctaLaunch: "Launch SignalField",
+          ctaExt: "Get Extension",
+        },
+      };
+
+      const INSTALL_STAGES = [
+        { pct: 20, text: "Checking folder…" },
+        { pct: 50, text: "Copying SignalField…" },
+        { pct: 80, text: "Linking browsers…" },
+        { pct: 100, text: "Finishing up…" },
+      ];
+
+      const rootEl = document.getElementById("installerRoot");
+      const deckBadge = document.getElementById("deckBadge");
+      const deckTitle = document.getElementById("deckTitle");
+      const deckSub = document.getElementById("deckSub");
+      const mainEl = document.getElementById("deckMain");
+      const dotsEl = document.getElementById("deckDots");
+      const actionsEl = document.getElementById("deckActions");
+      const closeBtn = document.getElementById("closeBtn");
+      const summaryEl = document.getElementById("variantSummary");
+      const simBtn = document.getElementById("simBtn");
+      const waveCanvas = document.getElementById("waveCanvas");
+      const logoImg = document.querySelector(".c4-logo");
+
+      const state = {
+        variant: 1,
+        step: 1,
+        path: "C:\\Users\\swari\\AppData\\Local\\SignalField",
+        desktopShortcut: true,
+        progress: 64,
+        status: INSTALL_STAGES[2].text,
+        featureIdx: 0,
+        simulating: false,
+      };
+
+      let simTimer = 0;
+      let cycleTimer = 0;
+
+      function esc(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function syncTopbar() {
+        document.body.dataset.variant = String(state.variant);
+        document.querySelectorAll("[data-set-variant]").forEach((btn) => {
+          btn.classList.toggle("is-active", Number(btn.dataset.setVariant) === state.variant);
+        });
+        document.querySelectorAll("[data-set-step]").forEach((btn) => {
+          btn.classList.toggle("is-active", Number(btn.dataset.setStep) === state.step);
+        });
+        simBtn.textContent = state.simulating ? "■ Stop Simulation" : "▶ Simulate Install Progress";
+      }
+
+      function stopSimulation() {
+        if (simTimer) {
+          clearInterval(simTimer);
+          simTimer = 0;
+        }
+        state.simulating = false;
+        syncTopbar();
+      }
+
+      function startFeatureAutoCycle() {
+        if (cycleTimer) clearInterval(cycleTimer);
+        cycleTimer = setInterval(() => {
+          if (state.step === 3 && !state.simulating) {
+            state.featureIdx = (state.featureIdx + 1) % 6;
+            updateCarouselInPlace();
+          }
+        }, 3200);
+      }
+
+      function updateCarouselInPlace() {
+        const card = mainEl.querySelector("[data-carousel]");
+        if (!card) return;
+        const v = VARIANTS[state.variant];
+        const f = v.features[state.featureIdx % v.features.length];
+        const kEl = card.querySelector("[data-kicker]");
+        const tEl = card.querySelector("[data-ftitle]");
+        const dEl = card.querySelector("[data-fdesc]");
+        const dots = card.querySelectorAll("[data-fdot]");
+        if (kEl) kEl.textContent = f.kicker;
+        if (tEl) tEl.textContent = f.title;
+        if (dEl) dEl.textContent = f.desc;
+        dots.forEach((el, idx) => el.classList.toggle("is-on", idx === state.featureIdx));
+      }
+
+      function updateProgressInPlace() {
+        const pctEl = mainEl.querySelector("[data-pct]");
+        const statusEl = mainEl.querySelector("[data-status]");
+        const fillEl = mainEl.querySelector("[data-fill]");
+        if (pctEl) pctEl.textContent = `${state.progress}%`;
+        if (statusEl) statusEl.textContent = state.status;
+        if (fillEl) fillEl.style.transform = `scaleX(${Math.max(0.02, state.progress / 100)})`;
+      }
+
+      function render() {
+        const v = VARIANTS[state.variant];
+        const s = state.step;
+        rootEl.dataset.variant = String(state.variant);
+        rootEl.dataset.step = String(s);
+        closeBtn.disabled = s === 3 && state.simulating;
+
+        deckBadge.textContent = v.badge;
+        deckTitle.textContent = s === 4 ? v.readyTitle : "SignalField";
+        if (s === 3) {
+          deckSub.textContent = state.path;
+          deckSub.title = state.path;
+        } else {
+          deckSub.textContent = v.deckSub;
+          deckSub.removeAttribute("title");
+        }
+
+        summaryEl.innerHTML = `<strong>Variant ${state.variant} — ${esc(v.name)}</strong> · ${esc(v.summary)}`;
+
+        dotsEl.innerHTML = [1, 2, 3, 4]
+          .map((n) => `<span class="${s > n ? "is-done" : s === n ? "is-active" : ""}"></span>`)
+          .join("");
+
+        if (s === 1) {
+          mainEl.innerHTML = `
+            <div class="eyebrow">${esc(v.welcomeEyebrow)}</div>
+            <p class="body-copy">${esc(v.welcomeBody)}</p>
+            <div class="c4-chips">
+              ${v.chips.map((c) => `<span class="chip"><i class="chip-dot"></i>${esc(c)}</span>`).join("")}
+            </div>
+          `;
+          actionsEl.innerHTML = `<button type="button" class="btn btn-primary" data-action="next">${esc(v.ctaNext)}</button>`;
+        } else if (s === 2) {
+          mainEl.innerHTML = `
+            <div class="eyebrow">${esc(v.setupEyebrow)}</div>
+            <div class="path-box" title="${esc(state.path)}">
+              <span class="path-text">${esc(state.path)}</span>
+              <button type="button" class="btn btn-aqua btn-compact" data-action="browse">Change…</button>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <strong>${esc(v.shortcutTitle)}</strong>
+                <small>${esc(v.shortcutSub)}</small>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                class="aero-switch"
+                aria-label="Create desktop shortcut"
+                aria-checked="${state.desktopShortcut ? "true" : "false"}"
+                data-action="toggle-shortcut"
+              ></button>
+            </div>
+            <div class="bridge-note">
+              <span class="bridge-icon">⚡</span>
+              <span>${esc(v.bridgeNote)}</span>
+            </div>
+          `;
+          actionsEl.innerHTML = `
+            <button type="button" class="btn btn-ghost" data-action="back">← Back</button>
+            <button type="button" class="btn btn-primary" data-action="install">${esc(v.ctaInstall)}</button>
+          `;
+        } else if (s === 3) {
+          mainEl.innerHTML = `
+            <div class="eyebrow">${esc(v.installEyebrow)}</div>
+            <div class="progress-wrap">
+              <div class="progress-head">
+                <span class="progress-status" data-status>${esc(state.status)}</span>
+                <span class="progress-pct" data-pct>${state.progress}%</span>
+              </div>
+              <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress}">
+                <div class="progress-fill" data-fill style="transform: scaleX(${Math.max(0.02, state.progress / 100)})"></div>
+              </div>
+            </div>
+          `;
+          actionsEl.innerHTML = `<button type="button" class="btn btn-ghost" disabled>Installing…</button>`;
+        } else {
+          mainEl.innerHTML = `
+            <div class="eyebrow" style="color:#147a5b">${esc(v.readyEyebrow)}</div>
+            <div class="ready-callout">${v.readyHtml}</div>
+            <button type="button" class="sub-link-btn" data-action="open-folder">Open local extension folder →</button>
+          `;
+          actionsEl.innerHTML = `
+            <button type="button" class="btn btn-aqua" data-action="launch">${esc(v.ctaLaunch)}</button>
+            <button type="button" class="btn btn-primary" data-action="get-ext">${esc(v.ctaExt)}</button>
+          `;
+        }
+
+        syncTopbar();
+      }
+
+      function startSimulation() {
+        stopSimulation();
+        state.simulating = true;
+        state.step = 3;
+        state.progress = 4;
+        state.featureIdx = 0;
+        state.status = INSTALL_STAGES[0].text;
+        render();
+
+        simTimer = setInterval(() => {
+          state.progress = Math.min(100, state.progress + 4);
+          const stage = INSTALL_STAGES.find((st) => state.progress <= st.pct) || INSTALL_STAGES[INSTALL_STAGES.length - 1];
+          state.status = stage.text;
+          updateProgressInPlace();
+
+          if (state.progress >= 100) {
+            stopSimulation();
+            setTimeout(() => {
+              state.step = 4;
+              render();
+            }, 380);
+          }
+        }, 90);
+      }
+
+      // Topbar clicks
+      document.addEventListener("click", (e) => {
+        const vBtn = e.target.closest("[data-set-variant]");
+        if (vBtn) {
+          state.variant = Number(vBtn.dataset.setVariant);
+          render();
+          return;
+        }
+        const sBtn = e.target.closest("[data-set-step]");
+        if (sBtn) {
+          stopSimulation();
+          state.step = Number(sBtn.dataset.setStep);
+          if (state.step === 3 && state.progress >= 100) {
+            state.progress = 64;
+            state.status = INSTALL_STAGES[2].text;
+          }
+          render();
+          return;
+        }
+        if (e.target.closest("#simBtn")) {
+          if (state.simulating) stopSimulation();
+          else startSimulation();
+          return;
+        }
+
+        const actionEl = e.target.closest("[data-action]");
+        if (actionEl) {
+          const act = actionEl.dataset.action;
+          if (act === "next") { state.step = 2; render(); }
+          else if (act === "back") { state.step = 1; render(); }
+          else if (act === "toggle-shortcut") { state.desktopShortcut = !state.desktopShortcut; render(); }
+          else if (act === "browse") {
+            state.path = state.path.includes("Program Files")
+              ? "C:\\Users\\swari\\AppData\\Local\\SignalField"
+              : "C:\\Program Files\\SignalField";
+            render();
+          }
+          else if (act === "install") { startSimulation(); }
+          else if (act === "launch" || act === "get-ext") { state.step = 1; render(); }
+          return;
+        }
+
+        if (e.target.closest("[data-carousel]")) {
+          state.featureIdx = (state.featureIdx + 1) % 6;
+          updateCarouselInPlace();
+        }
+      });
+
+      // Deck wave animation + Variant 3 live mini-wave inside Step 3 card
+      const startTs = performance.now();
+      let smoothAmp = 0.42;
+      let smoothEmerald = 0;
+
+      function animate(now) {
+        if (!document.hidden) {
+          drawDeckWave(now);
+          drawMiniTelemetryWave(now);
+        }
+        requestAnimationFrame(animate);
+      }
+
+      function drawDeckWave(now) {
+        const rect = waveCanvas.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cw = Math.round(rect.width * dpr);
+        const ch = Math.round(rect.height * dpr);
+        if (waveCanvas.width !== cw || waveCanvas.height !== ch) {
+          waveCanvas.width = cw;
+          waveCanvas.height = ch;
+        }
+        const ctx = waveCanvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const w = rect.width;
+        const h = rect.height;
+        ctx.clearRect(0, 0, w, h);
+
+        const lRect = logoImg ? logoImg.getBoundingClientRect() : null;
+        const notches = lRect
+          ? [
+              { sx: (lRect.left - rect.left) + lRect.width * 0.80, by: (lRect.top - rect.top) + lRect.height * 0.30 },
+              { sx: (lRect.left - rect.left) + lRect.width * 0.74, by: (lRect.top - rect.top) + lRect.height * 0.41 },
+              { sx: (lRect.left - rect.left) + lRect.width * 0.68, by: (lRect.top - rect.top) + lRect.height * 0.52 },
+            ]
+          : [
+              { sx: 74, by: h * 0.46 },
+              { sx: 70, by: h * 0.54 },
+              { sx: 66, by: h * 0.62 },
+            ];
+
+        const targetAmp = state.step === 3 ? 0.72 + (state.progress / 100) * 0.55 : 0.42;
+        const targetEmerald = state.step === 4 ? 1 : 0;
+        smoothAmp += (targetAmp - smoothAmp) * 0.08;
+        smoothEmerald += (targetEmerald - smoothEmerald) * 0.08;
+
+        const t = (now - startTs) / 1000;
+        const amp = 5 + smoothAmp * 5.6;
+        const waveSpeed = state.step === 3 ? 2.55 : 1.7;
+        const styles = getComputedStyle(rootEl);
+        const rgb = smoothEmerald > 0.4
+          ? styles.getPropertyValue("--wave-ready-rgb").trim() || "22, 162, 120"
+          : styles.getPropertyValue("--wave-rgb").trim() || "20, 138, 174";
+
+        notches.forEach(({ sx, by }, idx) => {
+          ctx.beginPath();
+          for (let x = sx; x <= w + 6; x += 6) {
+            const dx = x - sx;
+            const env = Math.min(1, Math.pow(dx / 130, 0.9));
+            const y = by + Math.sin(dx * 0.022 - t * waveSpeed - idx * 0.85) * amp * env;
+            if (x === sx) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          const grad = ctx.createLinearGradient(sx, 0, w, 0);
+          const peak = Math.max(0.20, 0.40 - idx * 0.06);
+          grad.addColorStop(0, `rgba(${rgb}, ${(peak * 0.65).toFixed(3)})`);
+          grad.addColorStop(0.14, `rgba(${rgb}, 0.045)`);
+          grad.addColorStop(0.68, `rgba(${rgb}, 0.055)`);
+          grad.addColorStop(0.84, `rgba(${rgb}, ${peak.toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${rgb}, ${(peak * 0.80).toFixed(3)})`);
+
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 1.9 - idx * 0.22;
+          ctx.lineCap = "round";
+          ctx.stroke();
+        });
+      }
+
+      function drawMiniTelemetryWave(now) {
+        const mc = document.getElementById("miniWaveCanvas");
+        if (!mc) return;
+        const rect = mc.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cw = Math.round(rect.width * dpr);
+        const ch = Math.round(rect.height * dpr);
+        if (mc.width !== cw || mc.height !== ch) {
+          mc.width = cw;
+          mc.height = ch;
+        }
+        const ctx = mc.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const w = rect.width;
+        const h = rect.height;
+        ctx.clearRect(0, 0, w, h);
+
+        const t = (now - startTs) / 1000;
+        for (let r = 0; r < 5; r++) {
+          const baseY = h * (0.48 + r * 0.11);
+          ctx.beginPath();
+          for (let x = 0; x <= w; x += 8) {
+            const u = x / w;
+            const env = Math.sin(u * Math.PI);
+            const y = baseY - (
+              Math.sin(u * 7.2 - t * 2.2 - r * 0.65) * 6.5 +
+              Math.cos(u * 12.4 - t * 1.6 + r * 0.4) * 3.0
+            ) * env;
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = `rgba(92, 224, 244, ${(0.12 + r * 0.055).toFixed(3)})`;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+      }
+
+      render();
+      startFeatureAutoCycle();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
