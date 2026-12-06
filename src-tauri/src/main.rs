@@ -299,7 +299,6 @@ fn main() {
             host_limits::host_rules, host_limits::set_host_rule,
             engine::refresh::refresh_download_url,
             commands::open_challenge_page,
-            commands::open_support_url,
             queue_power::set_queue_power, queue_power::queue_power_status,
             updates::check_github_update,
             updates::update_status,

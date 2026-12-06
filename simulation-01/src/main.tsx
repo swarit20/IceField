@@ -14,7 +14,6 @@ import {
   ChevronDown,
   CircleAlert,
   Clock3,
-  Coffee,
   FlaskConical,
   FolderOpen,
   Gauge,
@@ -87,7 +86,6 @@ import { CompletePopup } from "./windows/CompletePopup";
 import { CompletionSettings } from "./windows/CompletionSettings";
 import { BrowserConnection } from "./BrowserConnection";
 import { QueueOptions } from "./QueueOptions";
-import { KOFI_URL } from "./constants";
 import { JellyGlassButton } from "./components/JellyGlassButton";
 import { DropletLens } from "./components/DropletLens";
 
@@ -887,19 +885,6 @@ function App() {
                 </LayoutGroup>
 
                 <div className="rail-bottom">
-                  <JellyGlassButton
-                    type="button"
-                    className="rail-kofi-btn"
-                    title="Support SignalField on Ko-fi"
-                    onClick={() =>
-                      desktop
-                        ? void invoke("open_support_url")
-                        : window.open(KOFI_URL, "_blank", "noopener,noreferrer")
-                    }
-                  >
-                    <Coffee size={13} aria-hidden="true" />
-                    <span>Support on Ko-fi</span>
-                  </JellyGlassButton>
                   <div
                     className="disk-bar"
                     title="Available disk space in downloads folder"

@@ -22,7 +22,6 @@ When enabled, the SignalField browser extension (`Chrome`, `Edge`, `Brave`, `Fir
 
 - **Antivirus hash lookup:** If you explicitly configure a VirusTotal API key in Completion Settings, SHA-256 file hashes (never file contents) are queried against VirusTotal using the key stored locally in your OS credential manager.
 - **Filehost resolvers:** When you intentionally paste or capture a supported filehost link (such as FuckingFast, DataNodes, FileKeeper, Pixeldrain, MediaFire, GoFile, or Dropbox), SignalField connects directly from your machine to that host to obtain the download file.
-- **Support link:** Opening the optional **Support on Ko-fi** link opens `https://ko-fi.com/atomic57681` in your default web browser only when clicked.
 
 ## Contact & Source Transparency
 

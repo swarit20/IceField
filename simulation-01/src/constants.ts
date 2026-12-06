@@ -1,2 +1,1 @@
-export const CHROME_WEB_STORE_URL = "PLACEHOLDER WEBSITE DONT DO ANYTHING RIGHT NOW THE BUTTON TO REDIRECT WONT WORK FOR NOW";
-export const KOFI_URL = "https://ko-fi.com/atomic57681";
+export const CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/detail/odomcleifglpabckcoimdofackljkcne";

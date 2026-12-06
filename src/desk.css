@@ -163,24 +163,6 @@
   display: grid;
   gap: 8px;
 }
-.desk .rail-bottom .rail-kofi-btn {
-  width: 100%;
-  height: 31px;
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #16445a;
-}
-.desk .rail-bottom .rail-kofi-btn .jelly-glass-btn-content {
-  width: 100%;
-  justify-content: flex-start;
-  gap: 7px;
-}
-.desk .rail-bottom .rail-kofi-btn svg {
-  color: #c2415c;
-  flex: none;
-}
 .rail-quota {
   border: 1px solid var(--line);
   background: var(--soft);

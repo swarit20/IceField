@@ -1,8 +1,6 @@
 # SignalField
 
-[![Support on Ko-fi](https://img.shields.io/badge/Support%20on-Ko--fi-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/atomic57681)
-
-**SignalField** (`v0.1.19` desktop · `v0.5.10` extension) is a local-first, high-speed download manager built with **Rust**, **Tauri v2**, **React**, and **SQLite (`WAL`)**, paired with a companion browser extension for **Chrome / Edge / Brave** and **Firefox / Zen**.
+**SignalField** (`v1.0.0` desktop · `v0.5.10` extension) is a local-first, high-speed download manager built with **Rust**, **Tauri v2**, **React**, and **SQLite (`WAL`)**, paired with a companion browser extension for **Chrome / Edge / Brave** and **Firefox / Zen**.
 
 > **100% Local & Private:** SignalField runs completely on your device with zero accounts, zero telemetry, and zero tracking. See [PRIVACY.md](PRIVACY.md).
 
@@ -56,13 +54,3 @@ npm run tauri build
 ```
 
 For isolated testing, set `SWIFTFETCH_DATA_DIR` to an absolute writable directory before launching `SignalField.exe`.
-
----
-
-## Support
-
-If SignalField saves you time, you can support ongoing development on Ko-fi:
-
-<a href="https://ko-fi.com/atomic57681">
-  <img src="https://img.shields.io/badge/Support%20SignalField%20on-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support SignalField on Ko-fi" />
-</a>

@@ -20,13 +20,6 @@ pub fn open_challenge_page(app: tauri::AppHandle, url: String) -> Result<(), Str
         .open_url(url.as_str(), None::<&str>)
         .map_err(|e| e.to_string())
 }
-#[tauri::command]
-pub fn open_support_url(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    app.opener()
-        .open_url("https://ko-fi.com/atomic57681", None::<&str>)
-        .map_err(|e| e.to_string())
-}
 fn report(e: anyhow::Error) -> String {
     format!("{e:#}")
 }
