@@ -1,6 +1,6 @@
 # SignalField
 
-**SignalField** (`v1.0.0` desktop · `v0.5.10` extension) is a local-first, high-speed download manager built with **Rust**, **Tauri v2**, **React**, and **SQLite (`WAL`)**, paired with a companion browser extension for **Chrome / Edge / Brave** and **Firefox / Zen**.
+**SignalField** (`v1.0.1` desktop · `v0.5.10` extension) is a local-first, high-speed download manager built with **Rust**, **Tauri v2**, **React**, and **SQLite (`WAL`)**, paired with a companion browser extension for **Chrome / Edge / Brave** and **Firefox / Zen**.
 
 > **100% Local & Private:** SignalField runs completely on your device with zero accounts, zero telemetry, and zero tracking. See [PRIVACY.md](PRIVACY.md).
 
@@ -60,5 +60,3 @@ For isolated testing, set `SWIFTFETCH_DATA_DIR` to an absolute writable director
 SignalField bundles `yt-dlp` and `ffmpeg` via Tauri `externalBin` (`bin/yt-dlp` and `bin/ffmpeg`). Large sidecar binaries are ignored in `.gitignore` under `src-tauri/bin/`. Before running `npm run tauri dev` or `npm run tauri build`, place the matching target-triple executables in `src-tauri/bin/`:
 
 - **Windows (`x86_64`):** `yt-dlp-x86_64-pc-windows-msvc.exe` and `ffmpeg-x86_64-pc-windows-msvc.exe`
-- **macOS (Apple Silicon):** `yt-dlp-aarch64-apple-darwin` and `ffmpeg-aarch64-apple-darwin` (`chmod +x`)
-- **macOS (Intel):** `yt-dlp-x86_64-apple-darwin` and `ffmpeg-x86_64-apple-darwin` (`chmod +x`)
