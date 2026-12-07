@@ -683,6 +683,63 @@ async function main() {
       },
     });
 
+    // 4a-bis. Native Desktop App capture with generic Media Download modal (1140x666 @1x)
+    const genericThumbSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><defs><linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1a5276"/><stop offset="55%" stop-color="#3498db"/><stop offset="100%" stop-color="#85c1e9"/></linearGradient><linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fdebd0"/><stop offset="100%" stop-color="#f5b041"/></linearGradient></defs><rect width="640" height="360" fill="url(#sky)"/><circle cx="475" cy="112" r="46" fill="url(#sun)" opacity="0.92"/><path d="M0 250 L145 150 L270 235 L415 130 L560 225 L640 185 L640 360 L0 360 Z" fill="#1b4f72" opacity="0.88"/><path d="M0 295 L195 215 L360 280 L510 205 L640 265 L640 360 L0 360 Z" fill="#0e6251" opacity="0.9"/><rect y="305" width="640" height="55" fill="#154360" opacity="0.72"/></svg>`;
+    const mediaModalProbe = {
+      url: 'https://media.example.org/watch/alpine-coastline',
+      isYoutube: false,
+      siteName: 'Stream',
+      siteDomain: 'media.example.org',
+      title: '4K Alpine Coastline — HDR Aerial Tour',
+      uploader: 'CinemaField',
+      durationLabel: '14:16',
+      thumbnailDataUrl: 'data:image/svg+xml;base64,' + Buffer.from(genericThumbSvg).toString('base64'),
+      defaultOutputDir: 'C:\\Users\\Alex\\Downloads\\SignalField',
+      videoOptions: [
+        { height: 1080, label: '1080p', estimatedBytes: 699100000, mp4Bytes: 699100000, webmBytes: 699100000, mp4Selector: 'v1080+a1', webmSelector: 'v1080w+a2' },
+        { height: 720, label: '720p', estimatedBytes: 425500000, mp4Bytes: 425500000, webmBytes: 425500000, mp4Selector: 'v720+a1', webmSelector: 'v720w+a2' },
+        { height: 480, label: '480p', estimatedBytes: 152500000, mp4Bytes: 152500000, webmBytes: 152500000, mp4Selector: 'v480+a1', webmSelector: 'v480w+a2' },
+      ],
+      audioOptions: [
+        { format: 'mp3', label: 'MP3', estimatedBytes: 18500000, selector: 'a1' },
+        { format: 'm4a', label: 'M4A', estimatedBytes: 14200000, selector: 'a1' },
+        { format: 'opus', label: 'OPUS', estimatedBytes: 12100000, selector: 'a1' },
+        { format: 'wav', label: 'WAV', estimatedBytes: 148000000, selector: 'a1' },
+      ],
+      audioOnly: false,
+    };
+    await capturePage(client, {
+      url: `${baseUrl}/`,
+      width: 1140,
+      height: 666,
+      scale: 1,
+      initScript: makeTauriInitScript({
+        mode: '3d',
+        pingMs: 14,
+        speedTestPeakMbps: 325.8,
+        speedTestAvgMbps: 196.2,
+        speedTestHoldOpen: false,
+        snapshot: snap3Idle,
+      }),
+      outFile: path.join(CAPTURES_DIR, 'real-app-video-capture.png'),
+      afterLoad: async (evalFn) => {
+        await evalFn(`(async () => {
+          document.querySelector('.telemetry-ping-btn')?.click();
+          document.querySelector('.speedtest-pill')?.click();
+          await new Promise(r => setTimeout(r, 440));
+          window.__SF_SET_SNAPSHOT__(${JSON.stringify(snap3Active)});
+        })()`);
+        await emitTelemetryHistory(evalFn, [
+          { id: 14, bytesPerSec: 76.2e6 / 8 },
+          { id: 12, bytesPerSec: 138.6e6 / 8 },
+        ], 78, 12);
+        await evalFn(`(async () => {
+          window.__SF_EMIT__('yt-open', ${JSON.stringify(JSON.stringify(mediaModalProbe))});
+          await new Promise(r => setTimeout(r, 420));
+        })()`);
+      },
+    });
+
     // 4b. High-DPI compact Desktop App capture for Marquee promo tile (820x510 @2x, single unclipped card)
     const snapMarqueeActive = makeSnapshot({
       items: [

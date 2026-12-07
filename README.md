@@ -12,8 +12,8 @@
 |:---:|:---:|
 | ![Instant capture](store-assets/chrome/exports/screenshot-1-instant-capture-1280x800.png) | ![Speed and ping test](store-assets/chrome/exports/screenshot-2-speed-ping-test-1280x800.png) |
 | **Instant Capture** | **Speed & Ping Test** |
-| ![Live signal mesh](store-assets/chrome/exports/screenshot-3-live-signal-mesh-1280x800.png) | ![Verified safe](store-assets/chrome/exports/screenshot-4-verified-safe-1280x800.png) |
-| **Live Signal Mesh** | **Verified Safe** |
+| ![Built-in video and audio capture](store-assets/chrome/exports/screenshot-3-video-capture-1280x800.png) | ![Verified safe](store-assets/chrome/exports/screenshot-4-verified-safe-1280x800.png) |
+| **Built-In Video & Audio Capture** | **Verified Safe** |
 
 ---
 
@@ -24,6 +24,7 @@
 - **Per-Host Connection Rules:** Built-in and customizable concurrency caps per domain (`1–64` connections, defaulting Pixeldrain `2`, DataNodes `1`, global `* -> 32`) managed from **Settings** (`Connection limits`) in the desktop queue header.
 - **Refresh Expired Link:** Replace timed-out signed URLs on individual downloads or failed package parts. SignalField probes length and validators (`ETag`, `Last-Modified`, `SHA-256`) to resume saved byte ranges safely or offer a clean restart.
 - **Multi-Part Archive Bundling:** Automatically groups pasted or multi-part archive sets (`.part01.rar`, `.001`, `.z01`, etc.) into a unified **Package Card** and **Package HUD** with per-part retries, folder actions, and automatic extraction.
+- **Built-In Video & Audio Capture (`yt-dlp` & Parallel Range Engine):** Paste any video page URL to inspect available streams, choose `1080p`/`720p`/`480p` (`MP4` / `WebM`) or audio-only (`MP3` / `M4A` / `OPUS` / `WAV`), and accelerate progressive streams across multi-worker HTTP connections with automatic `ffmpeg -c copy` remuxing.
 - **Built-In Filehost Resolvers:** Resolves direct downloads from **FuckingFast**, **DataNodes**, **FileKeeper**, **Pixeldrain**, **MediaFire**, **GoFile**, and **Dropbox**, with a browser-handoff option whenever a host requires interactive login or human verification.
 - **Queue Completion Automation:** Antivirus scanning (Windows Defender / Kaspersky / custom scanner + optional local VirusTotal hash check), completion notifications, sound alerts, and optional **Sleep PC / Shut down PC** power actions after a 30-second countdown.
 

@@ -30,6 +30,7 @@ const EXT_2X = pngInfo('real-ext-2x.png');
 const APP_FULL_1X = pngInfo('real-app-full.png');
 const APP_ECO_1X = pngInfo('real-app-eco.png');
 const APP_PEAK_1X = pngInfo('real-app-mesh-peak.png');
+const APP_VIDEO_1X = pngInfo('real-app-video-capture.png');
 const APP_OVERVIEW_1X = pngInfo('real-app-overview-1x.png');
 const APP_MARQUEE_2X = pngInfo('real-app-marquee-2x.png');
 const COMPLETE_1X = pngInfo('real-complete.png');
@@ -176,7 +177,7 @@ const SHOT2_HTML = `<!doctype html><html><head><meta charset="utf-8" /><style>
   </div>
 </body></html>`;
 
-// 4. screenshot-3-live-signal-mesh-1280x800.png (EXACT 1:1 native pixel placement: 1140x666)
+// 4. screenshot-3-video-capture-1280x800.png (EXACT 1:1 native pixel placement: 1140x666)
 const SHOT3_HTML = `<!doctype html><html><head><meta charset="utf-8" /><style>
   ${BASE_CSS}
   ${SHARED_FRAME_CSS}
@@ -190,7 +191,7 @@ const SHOT3_HTML = `<!doctype html><html><head><meta charset="utf-8" /><style>
     display: flex; align-items: center; justify-content: center;
   }
   .s3-app {
-    width: ${APP_PEAK_1X.width}px; height: ${APP_PEAK_1X.height}px;
+    width: ${APP_VIDEO_1X.width}px; height: ${APP_VIDEO_1X.height}px;
     border-radius: 18px;
   }
 </style></head><body class="aero-backdrop">
@@ -198,17 +199,17 @@ const SHOT3_HTML = `<!doctype html><html><head><meta charset="utf-8" /><style>
     <div class="sc-head-left">
       <img class="sc-logo-raw" src="${LOGO_URI}" alt="SignalField" />
       <div>
-        <h1>Watch Your Bandwidth Flow</h1>
-        <p>Switch between Full 3D Signal Mesh and low-power Eco Mode anytime.</p>
+        <h1>Built-In Video &amp; Audio Capture</h1>
+        <p>Paste any video link to pick 1080p, 720p, 480p, or audio formats in one click.</p>
       </div>
     </div>
     <div class="sc-pills">
-      <span class="sc-pill">60 FPS Signal Mesh</span>
-      <span class="sc-pill is-lime">Smart Multi-Part Bundling</span>
+      <span class="sc-pill">Video &amp; Audio Selector</span>
+      <span class="sc-pill is-lime">Parallel Stream Engine</span>
     </div>
   </header>
   <div class="s-center">
-    <img class="cap-frame s3-app" src="${APP_PEAK_1X.uri}" alt="SignalField 3D Signal Mesh and Archive Bundle" />
+    <img class="cap-frame s3-app" src="${APP_VIDEO_1X.uri}" alt="SignalField Built-In Video and Audio Capture" />
   </div>
 </body></html>`;
 
@@ -439,7 +440,7 @@ const EXPORTS = [
   { name: 'store-icon-128x128.png', outDir: EXPORTS_DIR, width: 128, height: 128, renderScale: 2, opaque24: false, transparent: true, html: ICON_HTML },
   { name: 'screenshot-1-instant-capture-1280x800.png', outDir: EXPORTS_DIR, width: 1280, height: 800, renderScale: 1, opaque24: true, transparent: false, html: SHOT1_HTML },
   { name: 'screenshot-2-speed-ping-test-1280x800.png', outDir: EXPORTS_DIR, width: 1280, height: 800, renderScale: 1, opaque24: true, transparent: false, html: SHOT2_HTML },
-  { name: 'screenshot-3-live-signal-mesh-1280x800.png', outDir: EXPORTS_DIR, width: 1280, height: 800, renderScale: 1, opaque24: true, transparent: false, html: SHOT3_HTML },
+  { name: 'screenshot-3-video-capture-1280x800.png', outDir: EXPORTS_DIR, width: 1280, height: 800, renderScale: 1, opaque24: true, transparent: false, html: SHOT3_HTML },
   { name: 'screenshot-4-verified-safe-1280x800.png', outDir: EXPORTS_DIR, width: 1280, height: 800, renderScale: 1, opaque24: true, transparent: false, html: SHOT4_HTML },
   { name: 'screenshot-5-faster-downloads-1280x800.png', outDir: EXPORTS_DIR, width: 1280, height: 800, renderScale: 1, opaque24: true, transparent: false, html: SHOT5_HTML },
   { name: 'small-promo-tile-440x280.png', outDir: EXPORTS_DIR, width: 440, height: 280, renderScale: 2, opaque24: true, transparent: false, html: PROMO_SMALL_HTML },
