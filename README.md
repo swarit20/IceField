@@ -6,6 +6,17 @@
 
 ---
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![Instant capture](store-assets/chrome/exports/screenshot-1-instant-capture-1280x800.png) | ![Speed and ping test](store-assets/chrome/exports/screenshot-2-speed-ping-test-1280x800.png) |
+| **Instant Capture** | **Speed & Ping Test** |
+| ![Live signal mesh](store-assets/chrome/exports/screenshot-3-live-signal-mesh-1280x800.png) | ![Verified safe](store-assets/chrome/exports/screenshot-4-verified-safe-1280x800.png) |
+| **Live Signal Mesh** | **Verified Safe** |
+
+---
+
 ## Key Features
 
 ### Multi-Stream Rust Engine (`src-tauri/`)
