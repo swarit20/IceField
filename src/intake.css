@@ -375,9 +375,8 @@
   display: none;
 }
 .dashboard-window .build-version {
-  padding: 2px 7px;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font-family: inherit;
@@ -385,41 +384,37 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: color 150ms ease, background 150ms ease;
+  transition: color 150ms ease;
 }
 .dashboard-window .build-version:hover,
 .dashboard-window .build-version:focus-visible {
   color: var(--text);
-  background: color-mix(in srgb, var(--surface) 74%, var(--soft));
 }
 .dashboard-window .build-version:focus-visible {
   outline: 2px solid var(--cyan);
-  outline-offset: 2px;
+  outline-offset: 3px;
+  border-radius: 3px;
 }
 .dashboard-window .build-version.is-update {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 0;
-  background: var(--surface);
-  color: var(--update-badge-text);
-  font-weight: 650;
-  cursor: pointer;
-  transition: filter 150ms ease, transform 150ms ease;
+  color: #6b0f1a;
+  font-weight: 600;
 }
-.dashboard-window .build-version.is-update:hover {
-  filter: brightness(1.08);
-  transform: translateY(-1px);
-}
+.dashboard-window .build-version.is-update:hover,
 .dashboard-window .build-version.is-update:focus-visible {
-  outline: 2px solid var(--cyan);
-  outline-offset: 2px;
+  color: #4c0519;
+  text-shadow: 0 0 8px rgba(255, 241, 242, 0.88);
+}
+.shell.aero[data-theme="midnight"] .dashboard-window .build-version.is-update {
+  color: #fda4af;
+}
+.shell.aero[data-theme="midnight"] .dashboard-window .build-version.is-update:hover,
+.shell.aero[data-theme="midnight"] .dashboard-window .build-version.is-update:focus-visible {
+  color: #ffe4e6;
+  text-shadow: 0 0 8px rgba(244, 63, 94, 0.45);
 }
 @media (prefers-reduced-motion: reduce) {
   .dashboard-window .build-version-reload.is-spinning svg {
     animation: none;
-  }
-  .dashboard-window .build-version.is-update:hover {
-    transform: none;
   }
 }
 .dashboard-window .devtools .pills button.is-sim-update {
