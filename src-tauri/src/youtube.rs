@@ -29,7 +29,7 @@ const MAX_THUMB_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 const YOUTUBE_EXTRACTOR_ARGS: &str = "youtube:player_client=tv,web_embedded,mweb,web";
 const SF_PROG_DOWNLOAD_TEMPLATE: &str = "download:SF_PROG:%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(info.vcodec)s|%(info.acodec)s";
-const SF_PROG_POSTPROCESS_TEMPLATE: &str = "postprocess:SF_PROG:postprocess|%(progress.status)s|%(info.vcodec)s|%(info.acodec)s";
+const SF_PROG_POSTPROCESS_TEMPLATE: &str = "postprocess:SF_POST:%(progress.status)s|%(info.vcodec)s|%(info.acodec)s";
 const RESOLUTION_BUCKETS: &[(u32, &str)] = &[
     (2160, "4K (2160p)"),
     (1440, "1440p"),
@@ -760,6 +760,7 @@ fn build_download_args(
         "--progress-template".to_string(),
         SF_PROG_POSTPROCESS_TEMPLATE.to_string(),
         "--no-playlist".to_string(),
+        "--no-continue".to_string(),
         "--no-part".to_string(),
         "--ffmpeg-location".to_string(),
         ffmpeg_bin.to_string_lossy().into_owned(),
@@ -891,37 +892,35 @@ fn build_probe_options(
             .into_iter()
             .filter(|f| f.height == Some(max_candidate_h))
             .collect();
+        let has_reported_size = |f: &&RawFormat| {
+            f.filesize.is_some_and(|n| n > 0) || f.filesize_approx.is_some_and(|n| n > 0)
+        };
+        let rank_format = |a: &&RawFormat, b: &&RawFormat| {
+            has_reported_size(a)
+                .cmp(&has_reported_size(b))
+                .then_with(|| {
+                    a.tbr
+                        .or(a.vbr)
+                        .unwrap_or(0.0)
+                        .total_cmp(&b.tbr.or(b.vbr).unwrap_or(0.0))
+                })
+        };
         let chosen = at_top_height
             .iter()
             .filter(|f| f.ext.as_deref() == Some(prefer_ext) && !has_audio(f))
-            .max_by(|a, b| {
-                a.tbr
-                    .or(a.vbr)
-                    .unwrap_or(0.0)
-                    .total_cmp(&b.tbr.or(b.vbr).unwrap_or(0.0))
-            })
+            .max_by(|a, b| rank_format(a, b))
             .copied()
             .or_else(|| {
                 at_top_height
                     .iter()
                     .filter(|f| !has_audio(f))
-                    .max_by(|a, b| {
-                        a.tbr
-                            .or(a.vbr)
-                            .unwrap_or(0.0)
-                            .total_cmp(&b.tbr.or(b.vbr).unwrap_or(0.0))
-                    })
+                    .max_by(|a, b| rank_format(a, b))
                     .copied()
             })
             .or_else(|| {
                 at_top_height
                     .into_iter()
-                    .max_by(|a, b| {
-                        a.tbr
-                            .or(a.vbr)
-                            .unwrap_or(0.0)
-                            .total_cmp(&b.tbr.or(b.vbr).unwrap_or(0.0))
-                    })
+                    .max_by(|a, b| rank_format(&a, &b))
             })?;
         let base = estimate_stream_bytes(chosen, duration_secs)?;
         if has_audio(&chosen) {
@@ -1255,6 +1254,15 @@ fn parse_sf_prog_line(payload: &str) -> Option<SfProgKind> {
 
 fn parse_ytdlp_progress_line(line: &str) -> ParsedLine {
     let trimmed = line.trim();
+    if let Some(payload) = trimmed.strip_prefix("SF_POST:") {
+        let status = payload
+            .split('|')
+            .next()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "started".to_string());
+        return ParsedLine::SfProg(SfProgKind::PostProcess { status });
+    }
     if let Some(payload) = trimmed.strip_prefix("SF_PROG:") {
         return parse_sf_prog_line(payload)
             .map(ParsedLine::SfProg)
@@ -1320,6 +1328,7 @@ struct ProgressNormalizer {
     expect_video: bool,
     stage: DownloadStage,
     download_phase_index: usize,
+    video_finished: bool,
     completed_bytes: u64,
     phase_downloaded: u64,
     phase_total: u64,
@@ -1340,6 +1349,7 @@ impl ProgressNormalizer {
                 DownloadStage::Audio
             },
             download_phase_index: 0,
+            video_finished: false,
             completed_bytes: 0,
             phase_downloaded: 0,
             phase_total: 0,
@@ -1367,21 +1377,14 @@ impl ProgressNormalizer {
     }
 
     fn build_update(&self, stage_changed: bool) -> ProgressUpdate {
-        let estimated_from_phases = match (self.known_video_total, self.known_audio_total) {
+        let actual_from_phases = match (self.known_video_total, self.known_audio_total) {
             (Some(v), Some(a)) => v.saturating_add(a),
-            (Some(v), None) if self.expect_video => ((v as f64) / 0.82).round() as u64,
             (Some(v), None) => v,
             (None, Some(a)) => a,
-            (None, None) => 0,
+            (None, None) => self.fallback_total_est,
         };
-        let db_total_bytes = self
-            .fallback_total_est
-            .max(estimated_from_phases)
-            .max(self.max_received)
-            .max(10_000);
-        let db_downloaded_bytes = ((self.max_percent / 100.0) * db_total_bytes as f64)
-            .round()
-            .clamp(0.0, db_total_bytes as f64) as u64;
+        let db_total_bytes = actual_from_phases.max(self.max_received);
+        let db_downloaded_bytes = self.max_received.min(db_total_bytes);
         ProgressUpdate {
             normalized_percent: self.max_percent,
             received_bytes: self.max_received,
@@ -1409,6 +1412,7 @@ impl ProgressNormalizer {
                     && self.download_phase_index >= 1
                     && self.stage == DownloadStage::Video
                 {
+                    self.video_finished = true;
                     self.stage = DownloadStage::Audio;
                 }
                 None
@@ -1425,30 +1429,33 @@ impl ProgressNormalizer {
                 let prev_stage = self.stage;
                 let has_v = vcodec.is_some();
                 let has_a = acodec.is_some();
+                let finished = status.eq_ignore_ascii_case("finished");
                 if self.stage != DownloadStage::Muxing {
+                    let stream_restarted = self.phase_downloaded > 0
+                        && *downloaded_bytes < self.phase_downloaded;
                     let inferred = if !self.expect_video {
+                        DownloadStage::Audio
+                    } else if self.stage == DownloadStage::Audio || self.video_finished {
                         DownloadStage::Audio
                     } else if !has_v && has_a {
                         DownloadStage::Audio
-                    } else if has_v {
-                        DownloadStage::Video
-                    } else if self.download_phase_index == 0 {
-                        DownloadStage::Video
-                    } else {
+                    } else if stream_restarted || self.download_phase_index >= 1 {
                         DownloadStage::Audio
+                    } else {
+                        DownloadStage::Video
                     };
                     if prev_stage == DownloadStage::Video
                         && inferred == DownloadStage::Audio
-                        && self.phase_downloaded > 0
+                        && (self.phase_downloaded > 0 || self.phase_total > 0)
                     {
                         self.flush_phase();
                     }
                     self.stage = inferred;
                 }
 
-                let phase_denom = total_bytes
-                    .filter(|&t| t > 0)
-                    .or_else(|| total_bytes_estimate.filter(|&t| t > 0));
+                let exact_total = total_bytes.filter(|&t| t > 0);
+                let est_total = total_bytes_estimate.filter(|&t| t > 0);
+                let phase_denom = exact_total.or(est_total);
                 if let Some(t) = phase_denom {
                     self.phase_total = self.phase_total.max(t);
                 }
@@ -1456,12 +1463,19 @@ impl ProgressNormalizer {
                 let cumulative = self.completed_bytes.saturating_add(self.phase_downloaded);
                 self.max_received = self.max_received.max(cumulative);
 
-                let denom = phase_denom.or((self.phase_total > 0).then_some(self.phase_total));
-                let finished = status.eq_ignore_ascii_case("finished");
+                let denom = exact_total
+                    .or_else(|| est_total.map(|e| e.max(self.phase_total)))
+                    .or((self.phase_total > 0).then_some(self.phase_total));
                 let ratio = if finished {
                     1.0
                 } else if let Some(d) = denom.filter(|&d| d > 0) {
-                    (*downloaded_bytes as f64 / d as f64).clamp(0.0, 1.0)
+                    let raw = (*downloaded_bytes as f64 / d as f64).clamp(0.0, 1.0);
+                    if exact_total.is_some() {
+                        raw.min(0.999)
+                    } else {
+                        // Never let an early low total_bytes_estimate pin progress to 100% of stage.
+                        raw.min(0.95)
+                    }
                 } else {
                     0.0
                 };
@@ -1471,17 +1485,34 @@ impl ProgressNormalizer {
 
                 match self.stage {
                     DownloadStage::Video => {
-                        let candidate = denom.or(Some(self.phase_downloaded)).filter(|&v| v > 0);
+                        let candidate = if finished {
+                            exact_total.or(Some(self.phase_downloaded)).filter(|&v| v > 0)
+                        } else {
+                            denom.or(Some(self.phase_downloaded)).filter(|&v| v > 0)
+                        };
                         if let Some(v) = candidate {
-                            self.known_video_total =
-                                Some(self.known_video_total.unwrap_or(0).max(v));
+                            self.known_video_total = Some(if finished {
+                                v
+                            } else {
+                                self.known_video_total.unwrap_or(0).max(v)
+                            });
+                        }
+                        if finished && self.expect_video {
+                            self.video_finished = true;
                         }
                     }
                     DownloadStage::Audio => {
-                        let candidate = denom.or(Some(self.phase_downloaded)).filter(|&v| v > 0);
+                        let candidate = if finished {
+                            exact_total.or(Some(self.phase_downloaded)).filter(|&v| v > 0)
+                        } else {
+                            denom.or(Some(self.phase_downloaded)).filter(|&v| v > 0)
+                        };
                         if let Some(v) = candidate {
-                            self.known_audio_total =
-                                Some(self.known_audio_total.unwrap_or(0).max(v));
+                            self.known_audio_total = Some(if finished {
+                                v
+                            } else {
+                                self.known_audio_total.unwrap_or(0).max(v)
+                            });
                         }
                     }
                     DownloadStage::Muxing => {}
@@ -2015,7 +2046,9 @@ pub async fn enqueue_youtube_download(
                                     received: update.received_bytes,
                                     elapsed_ms: ms,
                                 });
-                                if update.stage_changed || last_db_sync.elapsed() >= Duration::from_millis(450) {
+                                if (update.stage_changed || last_db_sync.elapsed() >= Duration::from_millis(450))
+                                    && update.db_total_bytes > 0
+                                {
                                     last_db_sync = Instant::now();
                                     sync_youtube_db_progress(
                                         &engine.db,
@@ -2191,12 +2224,13 @@ mod tests {
             assert!(!joined.contains("tv_embedded"));
         }
 
+        assert!(download_args.iter().any(|a| a == "--no-continue"));
         assert!(download_args
             .windows(2)
             .any(|w| w[0] == "--progress-template" && w[1].starts_with("download:SF_PROG:")));
         assert!(download_args
             .windows(2)
-            .any(|w| w[0] == "--progress-template" && w[1].starts_with("postprocess:SF_PROG:")));
+            .any(|w| w[0] == "--progress-template" && w[1].starts_with("postprocess:SF_POST:")));
     }
 
     #[test]
@@ -2456,27 +2490,94 @@ mod tests {
         assert!((a_done.normalized_percent - 95.0).abs() < 1e-6);
         assert_eq!(a_done.received_bytes, 100_000);
 
-        // Stage 3: Muxing (95-100%)
+        // Stage 3: Muxing (95-100%) via SF_POST
         let m_start = norm
-            .apply(&parse_ytdlp_progress_line("SF_PROG:postprocess|started|NA|NA"))
+            .apply(&parse_ytdlp_progress_line("SF_POST:started|avc1|mp4a.40.2"))
             .unwrap();
         assert_eq!(m_start.stage, DownloadStage::Muxing);
         assert!((m_start.normalized_percent - 95.0).abs() < 1e-6);
 
         let m_proc = norm
             .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:postprocess|processing|NA|NA",
+                "SF_POST:processing|avc1|mp4a.40.2",
             ))
             .unwrap();
         assert!((m_proc.normalized_percent - 97.5).abs() < 1e-6);
 
         let m_done = norm
             .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:postprocess|finished|NA|NA",
+                "SF_POST:finished|avc1|mp4a.40.2",
             ))
             .unwrap();
         assert!((m_done.normalized_percent - 100.0).abs() < 1e-6);
         assert_eq!(m_done.received_bytes, 100_000);
+        assert_eq!(m_done.db_downloaded_bytes, 100_000);
+        assert_eq!(m_done.db_total_bytes, 100_000);
+    }
+
+    #[test]
+    fn youtube_normalizer_reports_real_bytes_and_never_stalls_at_82_percent() {
+        // Inflated initial probe estimate (e.g. 6.91 GB) must NOT inflate db_total_bytes once real stream reports size.
+        let mut norm = ProgressNormalizer::new(true, 6_910_000_000);
+
+        // Starts at 0% with 0 real bytes.
+        let start = norm
+            .apply(&parse_ytdlp_progress_line(
+                "SF_PROG:downloading|0|NA|10000|0|avc1|mp4a.40.2",
+            ))
+            .unwrap();
+        assert!((start.normalized_percent - 0.0).abs() < 1e-6);
+        assert_eq!(start.db_downloaded_bytes, 0);
+
+        // Early tiny fragment where downloaded_bytes >= total_bytes_estimate must NOT prematurely lock at 82.0%.
+        let early_frag = norm
+            .apply(&parse_ytdlp_progress_line(
+                "SF_PROG:downloading|12000|NA|10000|5000|avc1|mp4a.40.2",
+            ))
+            .unwrap();
+        assert_eq!(early_frag.stage, DownloadStage::Video);
+        assert!(early_frag.normalized_percent < 82.0, "early estimate pinned to {}", early_frag.normalized_percent);
+        assert_eq!(early_frag.db_downloaded_bytes, 12_000);
+        // Must NOT back-calculate 0.82 * 6.91 GB!
+        assert!(early_frag.db_total_bytes < 1_000_000);
+
+        // Real video stream completes at 80 MB.
+        let v_done = norm
+            .apply(&parse_ytdlp_progress_line(
+                "SF_PROG:finished|80000000|80000000|NA|NA|avc1|mp4a.40.2",
+            ))
+            .unwrap();
+        assert!((v_done.normalized_percent - 82.0).abs() < 1e-6);
+        assert_eq!(v_done.db_downloaded_bytes, 80_000_000);
+        assert_eq!(v_done.db_total_bytes, 80_000_000);
+
+        // Stream 2 (Audio) starts even when yt-dlp still reports combined info.vcodec="avc1" and no Destination line.
+        let a_mid = norm
+            .apply(&parse_ytdlp_progress_line(
+                "SF_PROG:downloading|5000000|10000000|NA|2000000|avc1|mp4a.40.2",
+            ))
+            .unwrap();
+        assert_eq!(a_mid.stage, DownloadStage::Audio);
+        assert!((a_mid.normalized_percent - 88.5).abs() < 1e-6);
+        assert_eq!(a_mid.db_downloaded_bytes, 85_000_000);
+        assert_eq!(a_mid.db_total_bytes, 90_000_000);
+
+        let a_done = norm
+            .apply(&parse_ytdlp_progress_line(
+                "SF_PROG:finished|10000000|10000000|NA|NA|avc1|mp4a.40.2",
+            ))
+            .unwrap();
+        assert!((a_done.normalized_percent - 95.0).abs() < 1e-6);
+        assert_eq!(a_done.db_downloaded_bytes, 90_000_000);
+        assert_eq!(a_done.db_total_bytes, 90_000_000);
+
+        // Stage 3: Muxing finishes at 100%.
+        let m_done = norm
+            .apply(&parse_ytdlp_progress_line("SF_POST:finished|avc1|mp4a.40.2"))
+            .unwrap();
+        assert_eq!(m_done.stage, DownloadStage::Muxing);
+        assert!((m_done.normalized_percent - 100.0).abs() < 1e-6);
+        assert_eq!(m_done.db_downloaded_bytes, 90_000_000);
     }
 
     #[tokio::test]

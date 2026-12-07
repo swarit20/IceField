@@ -1,16 +1,68 @@
 use crate::engine::Engine;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, Weak},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex, Weak,
+    },
 };
 use tauri::State;
 use tokio::sync::Semaphore;
 
+pub struct HostPool {
+    pub semaphore: Arc<Semaphore>,
+    pub capacity: usize,
+    active_jobs: AtomicUsize,
+}
+
+pub struct HostJobGuard(Arc<HostPool>);
+
+impl Drop for HostJobGuard {
+    fn drop(&mut self) {
+        self.0.active_jobs.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+impl HostPool {
+    fn new(capacity: usize) -> Self {
+        Self {
+            semaphore: Arc::new(Semaphore::new(capacity)),
+            capacity,
+            active_jobs: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn register_job(self: &Arc<Self>) -> HostJobGuard {
+        self.active_jobs.fetch_add(1, Ordering::AcqRel);
+        HostJobGuard(self.clone())
+    }
+
+    pub fn active_jobs(&self) -> usize {
+        self.active_jobs.load(Ordering::Acquire).max(1)
+    }
+
+    pub fn fair_share(&self) -> usize {
+        (self.capacity / self.active_jobs()).max(1)
+    }
+
+    #[cfg(test)]
+    pub fn available_permits(&self) -> usize {
+        self.semaphore.available_permits()
+    }
+
+    #[cfg(test)]
+    pub async fn acquire_owned(
+        &self,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, tokio::sync::AcquireError> {
+        self.semaphore.clone().acquire_owned().await
+    }
+}
+
 #[derive(Default)]
-pub struct Hosts(Mutex<HashMap<String, Weak<Semaphore>>>);
+pub struct Hosts(Mutex<HashMap<String, Weak<HostPool>>>);
 
 impl Hosts {
-    pub async fn pool(&self, db: &sqlx::SqlitePool, host: &str) -> anyhow::Result<Arc<Semaphore>> {
+    pub async fn pool(&self, db: &sqlx::SqlitePool, host: &str) -> anyhow::Result<Arc<HostPool>> {
         let rules: Vec<(String, usize)> = read(db).await?;
         let host = host.trim_end_matches('.').to_ascii_lowercase();
         let matched = |domain: &str| {
@@ -42,7 +94,7 @@ impl Hosts {
         if let Some(pool) = pools.get(key).and_then(Weak::upgrade) {
             return Ok(pool);
         }
-        let pool = Arc::new(Semaphore::new(count));
+        let pool = Arc::new(HostPool::new(count));
         pools.insert(key.into(), Arc::downgrade(&pool));
         Ok(pool)
     }

@@ -2192,3 +2192,230 @@ fn two_simultaneous_downloads_run_in_parallel_at_max_speed() {
         let _ = std::fs::remove_dir_all(&dir);
     });
 }
+
+#[test]
+fn same_host_concurrent_downloads_share_permits_and_emit_speed_and_eta() {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    const FILE_SIZE: usize = 16 * 1024 * 1024;
+
+    run(async {
+        let f = Fixture::new();
+        let dir = f.dir.clone();
+        let mut engine = f.engine().await;
+        // Constrain host pool to 8 connections — equal to Job #1's own connection count —
+        // so Job #1 would starve Job #2 unless permits are shared fairly.
+        sqlx::query("UPDATE host_limits SET maximum=8 WHERE domain='*'")
+            .execute(&engine.db)
+            .await
+            .unwrap();
+        engine.hosts.invalidate();
+
+        // Spin up a single local range server on one host serving two distinct paths.
+        let payload_a: Arc<Vec<u8>> = Arc::new((0..FILE_SIZE).map(|i| (i % 251) as u8).collect());
+        let payload_b: Arc<Vec<u8>> = Arc::new((0..FILE_SIZE).map(|i| ((i * 7 + 3) % 251) as u8).collect());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = stop.clone();
+        let pa = payload_a.clone();
+        let pb = payload_b.clone();
+        std::thread::spawn(move || {
+            for incoming in listener.incoming() {
+                if stop_srv.load(Ordering::Relaxed) {
+                    break;
+                }
+                let Ok(mut stream) = incoming else { continue };
+                let (pa, pb, stop_conn) = (pa.clone(), pb.clone(), stop_srv.clone());
+                std::thread::spawn(move || {
+                    let _ = stream.set_nodelay(true);
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    loop {
+                        if stop_conn.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let mut req = Vec::with_capacity(512);
+                        let mut buf = [0u8; 512];
+                        let mut closed = false;
+                        while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                            match stream.read(&mut buf) {
+                                Ok(0) | Err(_) => {
+                                    closed = true;
+                                    break;
+                                }
+                                Ok(n) => req.extend_from_slice(&buf[..n]),
+                            }
+                        }
+                        if closed {
+                            break;
+                        }
+                        let text = String::from_utf8_lossy(&req);
+                        let first_line = text.lines().next().unwrap_or("");
+                        let is_head = first_line.starts_with("HEAD ");
+                        let is_b = first_line.contains("/b.bin");
+                        let data = if is_b { &pb } else { &pa };
+                        let etag = if is_b { "\"same-b\"" } else { "\"same-a\"" };
+                        let total = data.len();
+                        let range = text
+                            .lines()
+                            .find_map(|l| {
+                                let (k, v) = l.split_once(':')?;
+                                k.eq_ignore_ascii_case("range")
+                                    .then(|| v.trim().strip_prefix("bytes="))
+                                    .flatten()
+                            })
+                            .and_then(|s| s.split_once('-'));
+                        let (start, end) = match range {
+                            Some((a, b)) => {
+                                let s = a.parse::<usize>().unwrap_or(0);
+                                let e = b
+                                    .parse::<usize>()
+                                    .map(|v| (v + 1).min(total))
+                                    .unwrap_or(total);
+                                (s, e)
+                            }
+                            None => (0, total),
+                        };
+                        let len = end.saturating_sub(start);
+                        let header = if range.is_some() {
+                            format!(
+                                "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nETag: {etag}\r\nContent-Range: bytes {start}-{}/{total}\r\nContent-Length: {len}\r\nConnection: keep-alive\r\n\r\n",
+                                end.saturating_sub(1)
+                            )
+                        } else {
+                            format!(
+                                "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nETag: {etag}\r\nContent-Length: {len}\r\nConnection: keep-alive\r\n\r\n"
+                            )
+                        };
+                        if stream.write_all(header.as_bytes()).is_err() {
+                            break;
+                        }
+                        if !is_head && len > 0 {
+                            // Stream in 256 KiB slices with a tiny pace so both jobs overlap visibly.
+                            let mut off = start;
+                            while off < end {
+                                let hi = (off + 256 * 1024).min(end);
+                                if stream.write_all(&data[off..hi]).is_err() {
+                                    return;
+                                }
+                                off = hi;
+                                std::thread::sleep(Duration::from_millis(8));
+                            }
+                        }
+                    }
+                });
+            }
+        });
+
+        let samples: Arc<Mutex<HashMap<i64, Vec<(u64, u64)>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let samples_sink = samples.clone();
+        engine.telemetry_sink = Arc::new(move |snap| {
+            samples_sink
+                .lock()
+                .unwrap()
+                .entry(snap.id)
+                .or_default()
+                .push((snap.elapsed_ms, snap.received));
+        });
+
+        let url_a = format!("http://{addr}/a.bin");
+        let url_b = format!("http://{addr}/b.bin");
+        let probe_a = engine.probe(&url_a, &Session::default()).await.unwrap();
+        let probe_b = engine.probe(&url_b, &Session::default()).await.unwrap();
+
+        let id_a = engine
+            .create_prepared(
+                &url_a,
+                &dir,
+                "same-a.bin",
+                8,
+                None,
+                Session::default(),
+                &probe_a,
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let id_b = engine
+            .create_prepared(
+                &url_b,
+                &dir,
+                "same-b.bin",
+                8,
+                None,
+                Session::default(),
+                &probe_b,
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+
+        // Start Job #1 first so it fills all 8 permits of the host pool, then start Job #2 on the SAME host.
+        engine.start(id_a).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        engine.start(id_b).await.unwrap();
+
+        let mut both_advanced_concurrently = false;
+        while engine.live.lock().await.contains_key(&id_a)
+            || engine.live.lock().await.contains_key(&id_b)
+        {
+            let guard = samples.lock().unwrap();
+            let rec_a = guard.get(&id_a).and_then(|v| v.last()).map_or(0, |x| x.1);
+            let rec_b = guard.get(&id_b).and_then(|v| v.last()).map_or(0, |x| x.1);
+            if rec_a > 0 && rec_b > 0 && rec_a < FILE_SIZE as u64 && rec_b < FILE_SIZE as u64 {
+                both_advanced_concurrently = true;
+            }
+            drop(guard);
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+
+        assert!(
+            both_advanced_concurrently,
+            "Job #2 sat at 0 B while Job #1 held the same-host pool"
+        );
+
+        let jobs = engine.list().await.unwrap();
+        let job_a = jobs.iter().find(|j| j.id == id_a).unwrap();
+        let job_b = jobs.iter().find(|j| j.id == id_b).unwrap();
+        assert_eq!(job_a.status, "completed");
+        assert_eq!(job_b.status, "completed");
+        assert_eq!(std::fs::metadata(dir.join("same-a.bin")).unwrap().len(), FILE_SIZE as u64);
+        assert_eq!(std::fs::metadata(dir.join("same-b.bin")).unwrap().len(), FILE_SIZE as u64);
+
+        // Verify both jobs emitted non-zero speed_bps and valid positive finite ETA.
+        let guard = samples.lock().unwrap();
+        for id in [id_a, id_b] {
+            let list = guard.get(&id).expect("missing telemetry samples");
+            let mut max_speed_bps = 0.0f64;
+            let mut saw_valid_eta = false;
+            for pair in list.windows(2) {
+                let (t0, b0) = pair[0];
+                let (t1, b1) = pair[1];
+                if t1 > t0 && b1 > b0 {
+                    let speed_bps = 1000.0 * (b1 - b0) as f64 / (t1 - t0) as f64;
+                    max_speed_bps = max_speed_bps.max(speed_bps);
+                    if b1 < FILE_SIZE as u64 && speed_bps > 0.0 {
+                        let eta_secs = (FILE_SIZE as u64 - b1) as f64 / speed_bps;
+                        if eta_secs.is_finite() && eta_secs > 0.0 {
+                            saw_valid_eta = true;
+                        }
+                    }
+                }
+            }
+            assert!(max_speed_bps > 0.0, "job {id} never emitted non-zero speed_bps");
+            assert!(saw_valid_eta, "job {id} never produced a valid ETA");
+        }
+        drop(guard);
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = TcpStream::connect(addr);
+        engine.db.close().await;
+        engine.checkpoints.close().await;
+    });
+}

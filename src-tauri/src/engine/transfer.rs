@@ -83,6 +83,7 @@ enum Step {
     Done,
     Paused,
     Limit,
+    Yield,
 }
 impl Engine {
     pub(super) async fn run(
@@ -114,15 +115,18 @@ impl Engine {
         let mut target = if t.adaptive { cap.min((cap / 2).max(8)) } else { cap };
         let host = origin.host_str().unwrap_or("");
         let pool = self.hosts.pool(&self.db, host).await?;
+        let _host_job = pool.register_job();
+        let done = Arc::new(AtomicBool::new(false));
         let mut initial_work: Vec<Option<(tokio::sync::OwnedSemaphorePermit, Lease)>> =
             (0..target).map(|_| None).collect();
         let mut tick = Instant::now() + Duration::from_millis(85);
         let mut error = None;
         let mut limited = false;
         if !stop.load(Ordering::Relaxed) {
-            let mut initial_permits = Vec::with_capacity(target);
-            while initial_permits.len() < target {
-                let Ok(permit) = pool.clone().try_acquire_owned() else {
+            let initial_limit = target.min(pool.fair_share());
+            let mut initial_permits = Vec::with_capacity(initial_limit);
+            while initial_permits.len() < initial_limit {
+                let Ok(permit) = pool.semaphore.clone().try_acquire_owned() else {
                     break;
                 };
                 initial_permits.push(permit);
@@ -155,10 +159,11 @@ impl Engine {
                 let slot = launched;
                 launched += 1;
                 let initial = initial_work.get_mut(slot).and_then(Option::take);
-                let (e, t, s, w, addresses, origin, pool) = (
+                let (e, t, s, d, w, addresses, origin, pool) = (
                     self.clone(),
                     t.clone(),
                     stop.clone(),
+                    done.clone(),
                     writer.clone(),
                     edges.clone(),
                     origin.clone(),
@@ -169,6 +174,7 @@ impl Engine {
                     e.worker(
                         &t,
                         &s,
+                        &d,
                         slot as i64,
                         w,
                         origin.host_str().unwrap_or(""),
@@ -217,6 +223,9 @@ impl Engine {
                 Ok(Ok(Step::Limit)) => {
                     limited = true;
                     stop.store(true, Ordering::SeqCst);
+                }
+                Ok(Ok(Step::Done)) => {
+                    done.store(true, Ordering::Release);
                 }
                 Ok(Ok(_)) => {}
                 other => {
@@ -281,11 +290,12 @@ impl Engine {
         &self,
         t: &Task,
         stop: &AtomicBool,
+        done: &AtomicBool,
         slot: i64,
         writer: Writer,
         host: &str,
         edges: &[SocketAddr],
-        pool: Arc<tokio::sync::Semaphore>,
+        pool: Arc<crate::host_limits::HostPool>,
         mut initial_work: Option<(tokio::sync::OwnedSemaphorePermit, Lease)>,
     ) -> Result<Step> {
         let mut tries = 0;
@@ -313,10 +323,21 @@ impl Engine {
                 }
                 return Ok(Step::Paused);
             }
-            let (_permit, lease) = if let Some((permit, lease)) = initial_work.take() {
+            let (permit, lease) = if let Some((permit, lease)) = initial_work.take() {
                 (permit, lease)
             } else {
-                let acquire = pool.clone().acquire_owned();
+                if t.ranged
+                    && pool.capacity > 1
+                    && pool.active_jobs() > 1
+                    && (slot as usize) >= pool.fair_share()
+                {
+                    if done.load(Ordering::Acquire) {
+                        return Ok(Step::Done);
+                    }
+                    sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+                let acquire = pool.semaphore.clone().acquire_owned();
                 tokio::pin!(acquire);
                 let permit = loop {
                     if stop.load(Ordering::Relaxed) {
@@ -348,6 +369,7 @@ impl Engine {
                     slot as usize,
                     recycles < 3,
                     stop,
+                    &pool,
                     &mut uncommitted,
                 )
                 .await;
@@ -371,6 +393,11 @@ impl Engine {
                 Ok(Step::Done) => {
                     tries = 0;
                     recycles = 0;
+                }
+                Ok(Step::Yield) => {
+                    drop(permit);
+                    tries = 0;
+                    sleep(Duration::from_millis(60)).await;
                 }
                 Err(e) if e.is::<Recycle>() && recycles < 3 => {
                     recycles += 1;
@@ -473,6 +500,7 @@ impl Engine {
         slot: usize,
         can_recycle: bool,
         stop: &AtomicBool,
+        pool: &crate::host_limits::HostPool,
         uncommitted: &mut i64,
     ) -> Result<Step> {
         let send = http::request(
@@ -617,6 +645,13 @@ impl Engine {
                 }
                 if stop.load(Ordering::SeqCst) {
                     break Ok(Step::Paused);
+                }
+                if t.ranged
+                    && pool.capacity > 1
+                    && pool.active_jobs() > 1
+                    && slot >= pool.fair_share()
+                {
+                    break Ok(Step::Yield);
                 }
                 let current = pos + buffer.len() as i64;
                 if t.ranged

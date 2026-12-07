@@ -1,6 +1,6 @@
 # SignalField
 
-**SignalField** (`v1.0.3` desktop · `v0.5.10` extension) is a local-first, high-speed download manager built with **Rust**, **Tauri v2**, **React**, and **SQLite (`WAL`)**, paired with a companion browser extension for **Chrome / Edge / Brave** and **Firefox / Zen**.
+**SignalField** (`v1.0.4` desktop · `v0.5.10` extension) is a local-first, high-speed download manager built with **Rust**, **Tauri v2**, **React**, and **SQLite (`WAL`)**, paired with a companion browser extension for **Chrome / Edge / Brave** and **Firefox / Zen**.
 
 > **100% Local & Private:** SignalField runs completely on your device with zero accounts, zero telemetry, and zero tracking. See [PRIVACY.md](PRIVACY.md).
 

@@ -1,4 +1,4 @@
-import { useWindowForeground } from "./useWindowVisible";
+import { useWindowForeground, useWindowVisible } from "./useWindowVisible";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -446,7 +446,9 @@ function seedSpeedCurve(baseBps: number): number[] {
 }
 
 export function useDesk(speedTestActive = false) {
-  const visible = useWindowForeground();
+  const foreground = useWindowForeground();
+  const windowVisible = useWindowVisible();
+  const visible = isUnifiedHud || singleHudId !== null ? windowVisible : foreground;
   const [speedUnit, toggleSpeedUnit] = useSpeedUnit();
   const [metrics, updateMetrics] = useState<Record<number, Telemetry>>({});
 
@@ -474,10 +476,13 @@ export function useDesk(speedTestActive = false) {
   speedTestActiveRef.current = speedTestActive;
   const pollWakeRef = useRef<(immediate?: boolean) => void>();
 
+  const telemetryWindowsRef = useRef(new Map<number, Telemetry[]>());
+  const lastTelemetryAtRef = useRef<Record<number, number>>({});
+
   useEffect(() => {
     if (!desktop || demo || !visible) return;
     let disposed = false;
-    const windows = new Map<number, Telemetry[]>();
+    const windows = telemetryWindowsRef.current;
     const registration = listen<Telemetry[]>("engine-telemetry", ({ payload }) => {
       if (disposed) return;
       if (singleHudId !== null) {
@@ -485,8 +490,10 @@ export function useDesk(speedTestActive = false) {
         if (!sample) return;
         payload = [sample];
       }
+      const now = performance.now();
       const rates: Record<number, number> = {};
       for (const sample of payload) {
+        lastTelemetryAtRef.current[sample.id] = now;
         let samples = windows.get(sample.id);
         const last = samples?.at(-1);
         if (!samples || (last && (sample.elapsed_ms <= last.elapsed_ms || sample.received < last.received))) {
@@ -510,7 +517,13 @@ export function useDesk(speedTestActive = false) {
       }
       setHistory(old => {
         const next = { ...old };
-        for (const sample of payload) next[sample.id] = [...(old[sample.id] || []).slice(-35), rates[sample.id]];
+        for (const sample of payload) {
+          const prevRate = old[sample.id]?.at(-1) ?? 0;
+          const computed = rates[sample.id] > 0 || (windows.get(sample.id)?.length ?? 0) >= 2
+            ? rates[sample.id]
+            : prevRate;
+          next[sample.id] = [...(old[sample.id] || []).slice(-35), computed];
+        }
         return next;
       });
     }).catch(() => undefined);
@@ -624,11 +637,34 @@ export function useDesk(speedTestActive = false) {
     wasBusyRef.current = busyNow;
   }, [activeTransfers, speedTestActive]);
   useEffect(() => {
-    if(desktop&&!demo)return;
     const at = performance.now(),
       p = previous.current;
     previous.current = { at, items: data.items };
     if (!p || at - p.at < 150) return;
+    if (desktop && !demo) {
+      // Fallback byte-delta rate if active downloads advance before telemetry samples arrive.
+      const updates: Record<number, number> = {};
+      for (const j of data.items) {
+        if (j.status !== "active") continue;
+        const last = p.items.find((k) => k.id === j.id);
+        if (!last || j.downloaded <= last.downloaded) continue;
+        const lastTel = lastTelemetryAtRef.current[j.id] ?? 0;
+        if (at - lastTel > 1500) {
+          updates[j.id] = ((j.downloaded - last.downloaded) * 1000) / (at - p.at);
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        setHistory((old) => {
+          const next = { ...old };
+          for (const [idStr, rateBps] of Object.entries(updates)) {
+            const id = Number(idStr);
+            next[id] = [...(old[id] || []).slice(-35), rateBps];
+          }
+          return next;
+        });
+      }
+      return;
+    }
     setHistory((old) =>
       Object.fromEntries(
         data.items.map((j) => {
@@ -642,7 +678,7 @@ export function useDesk(speedTestActive = false) {
         }),
       ),
     );
-  }, [data]);
+  }, [data, demo]);
   function preview(on: boolean) {
     if (!previewBuild) return;
     demoRef.current = on;

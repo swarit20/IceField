@@ -2,6 +2,7 @@
   "identifier": "main-shell",
   "windows": [
     "main",
+    "download-popup",
     "hud-*",
     "intake-*",
     "complete-*",
