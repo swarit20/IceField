@@ -305,6 +305,8 @@ fn main() {
             commands::open_challenge_page,
             queue_power::set_queue_power, queue_power::queue_power_status,
             updates::check_github_update,
+            updates::installed_version,
+            updates::open_release_url,
             updates::update_status,
             updates::apply_update,
             browser::browser_connected,
@@ -372,7 +374,10 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("SignalField could not start")
-        .run(|_app, event| {
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                tauri::async_runtime::block_on(app.state::<youtube::YoutubeState>().shutdown());
+            }
             if let tauri::RunEvent::ExitRequested {
                 code: None, api, ..
             } = event

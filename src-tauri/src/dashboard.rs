@@ -36,6 +36,9 @@ pub struct Segment {
 pub struct Item {
     pub id: i64,
     queue_hidden: bool,
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    youtube_progress: Option<crate::youtube::QueueProgress>,
     display_name: String,
     category: Option<String>,
     status: String,
@@ -97,7 +100,7 @@ pub async fn dashboard(
 ) -> Reply<Snapshot> {
     let mut tx = e.db.begin().await.map_err(err)?;
     let item_select = "SELECT d.*,COALESCE((SELECT SUM(next_byte-start_byte) FROM chunks WHERE download_id=d.id),0) AS downloaded, COALESCE((SELECT SUM(bytes) FROM interrupted_reservations WHERE download_id=d.id),0) AS interrupted_bytes FROM downloads d";
-    let items = if let Some(id) = download_id {
+    let mut items: Vec<Item> = if let Some(id) = download_id {
         sqlx::query_as(&format!("{item_select} WHERE d.id=?")).bind(id).fetch_all(&mut *tx).await
     } else {
         sqlx::query_as(&format!("{item_select} ORDER BY id DESC")).fetch_all(&mut *tx).await
@@ -110,6 +113,16 @@ pub async fn dashboard(
     }.map_err(err)?;
     let packages = if download_id.is_some() { Vec::new() } else { crate::packages::snapshot(&mut tx, &app.state::<crate::packages::PackageRates>()).await.map_err(err)? };
     tx.commit().await.map_err(err)?;
+    let youtube = app.state::<crate::youtube::YoutubeState>().progress();
+    for item in &mut items {
+        if item.status == "active" {
+            if let Some(progress) = youtube.get(&item.id) {
+                item.downloaded = progress.received as i64;
+                item.total_bytes = progress.total.map(|total| total as i64);
+                item.youtube_progress = Some(*progress);
+            }
+        }
+    }
     let save_dir_path = crate::space::configured_save_dir(&app, &e.db).await;
     let free = crate::space::available_for_save_dir(&save_dir_path).ok();
     let free_label = free.map(crate::space::format_free_space_binary);

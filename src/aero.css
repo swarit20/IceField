@@ -9,6 +9,11 @@
   --label: #155775;
   --muted: #365c70;
   --line: rgba(49, 117, 156, 0.22);
+  --wave-core: #88bf44;
+  --wave-edge: #bee890b3;
+  --wave-glint: #ecffe294;
+  --update-wave: #c4445e;
+  --update-badge-text: var(--text);
   --soft: rgba(255, 255, 255, 0.44);
   --cyan: #096783;
   --cobalt: #227bb0;
@@ -38,46 +43,11 @@
   border-color: rgba(255, 255, 255, 0.78);
   background-color: #cde8f4;
 }
-.dashboard-window.aero,
-.dashboard-window.aero::before {
+.dashboard-window.aero {
   background:
-    var(--queue-blush, none),
     radial-gradient(ellipse at 13% -21%, rgba(255, 255, 255, 0.96) 0 6%, transparent 50%),
     radial-gradient(ellipse at 104% 25%, rgba(232, 252, 255, 0.85), transparent 44%),
-    linear-gradient(144deg, #98cde8 0%, #ccebf6 36%, #d2f0ee 72%, var(--horizon, #d2e7b0) 100%);
-}
-.dashboard-window.aero::before {
-  --horizon: #f3b5b5;
-  --queue-blush: radial-gradient(ellipse 46% 38% at 99% 78%,
-    rgba(239, 68, 68, 0.36) 0 18%, rgba(220, 38, 38, 0.20) 52%, transparent 88%);
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  pointer-events: none;
-  mask-image: linear-gradient(to bottom, transparent 55%, #000 67%);
-  opacity: 0;
-  transition: opacity 600ms ease;
-}
-.dashboard-window.aero::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
-  z-index: 15;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 12%,
-    rgba(239, 68, 68, 0.65) 48%,
-    #dc2626 84%,
-    rgba(239, 68, 68, 0.92) 100%
-  );
-  box-shadow: 0 -2px 14px rgba(220, 38, 38, 0.45);
-  opacity: 0;
-  transition: opacity 600ms ease;
+    linear-gradient(144deg, #98cde8 0%, #ccebf6 36%, #d2f0ee 72%, #d2e7b0 100%);
 }
 .dashboard-window.aero .caustics {
   inset: 0;
@@ -99,37 +69,24 @@
   inset: 0;
   content: "";
   background: radial-gradient(ellipse 76% 55% at 92% 120%,
-    var(--wave-core, #88bf44) 0 56%, var(--wave-edge, #bee890b3) 65%,
-    var(--wave-glint, #ecffe294) 68%, transparent 72%);
+    var(--wave-core) 0 56%, var(--wave-edge) 65%,
+    var(--wave-glint) 68%, transparent 72%);
   transition: opacity 600ms ease;
 }
 .dashboard-window.aero .caustics::after {
-  --wave-core: rgba(239, 108, 108, 0.74);
-  --wave-edge: rgba(239, 68, 68, 0.48);
-  --wave-glint: rgba(254, 226, 226, 0.82);
+  background: radial-gradient(ellipse 76% 55% at 92% 120%,
+    var(--update-wave) 0 48%,
+    color-mix(in srgb, var(--update-wave) 68%, transparent) 56%,
+    transparent 72%);
   opacity: 0;
 }
-@keyframes sf-crimson-pulse {
-  0%, 100% { opacity: 0.84; filter: saturate(1); }
-  50% { opacity: 1; filter: saturate(1.12); }
-}
-.dashboard-window.aero:has(> .build-version.is-update)::before {
+.dashboard-window.aero:has(.build-version.is-update) .caustics::after {
   opacity: 1;
 }
-.dashboard-window.aero:has(> .build-version.is-update)::after,
-.dashboard-window.aero:has(> .build-version.is-update) .caustics::after {
-  opacity: 1;
-  animation: sf-crimson-pulse 2.8s ease-in-out infinite;
-}
-.dashboard-window.aero:has(> .build-version.is-update) .caustics::before {
+.dashboard-window.aero:has(.build-version.is-update) .caustics::before {
   opacity: 0;
-}
-.dashboard-window.aero:has(> .build-version.is-update) :is(.transfer, .package-card) {
-  --tile-corner: rgba(250, 247, 250, 0.58);
 }
 @media (prefers-reduced-motion: reduce) {
-  .dashboard-window.aero::before,
-  .dashboard-window.aero::after,
   .dashboard-window.aero .caustics::before,
   .dashboard-window.aero .caustics::after {
     transition: none;
@@ -498,12 +455,6 @@
 .extension-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .extension-actions .offline-extension { margin-right: auto; }
 
-.dashboard-window.aero:has(> .build-version.is-update) {
-  --rim: linear-gradient(128deg, rgba(254, 202, 202, 0.85) 4%, rgba(239, 68, 68, 0.56) 44%, rgba(220, 38, 38, 0.48) 76%, rgba(255, 255, 255, 0.72) 100%);
-  --cobalt: #dc2626;
-  --lg-prism-rose: rgba(239, 68, 68, 0.34);
-}
-
 /* Live Theme Presets (100% CSS custom properties + color-mix, zero hex/RGB literals) */
 .shell.aero[data-theme="aero"] {
   color-scheme: light;
@@ -585,6 +536,7 @@
 }
 
 .shell.aero[data-theme="midnight"] {
+  --update-wave: #962e4c;
   --midnight: color-mix(in srgb, var(--cobalt) 18%, black);
   --indigo: color-mix(in srgb, var(--cobalt) 22%, black);
   --surface: color-mix(in srgb, color-mix(in srgb, var(--cobalt) 22%, black) 88%, transparent);

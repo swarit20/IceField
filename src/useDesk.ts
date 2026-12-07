@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { desktop } from "./platform";
+import { isYouTubeUrl } from "./youtube";
 import type { DownloadPackage } from "./PackageCard";
 
 export const previewBuild =
@@ -34,6 +35,7 @@ export type Job = {
   destination_path: string;
   status: State;
   downloaded: number;
+  youtube_progress?: { percent: number; eta_secs: number | null; muxing: boolean };
   total_bytes: number | null;
   charged_bytes: number;
   interrupted_bytes?: number;
@@ -198,15 +200,20 @@ export const speed = (
   n: number,
   unit: SpeedUnit = getStoredSpeedUnit(),
 ) => `${formatSpeedValue(n, unit)} ${speedUnitLabel(unit)}`;
-export const percent = (j: Job) =>
-  j.status === "completed"
-    ? 100
-    : j.total_bytes
-      ? Math.min(100, (100 * j.downloaded) / j.total_bytes)
-      : 0;
+export function percent(j: Job) {
+  if (j.status === "completed") return 100;
+  if (j.youtube_progress) return j.youtube_progress.percent;
+  if (!j.total_bytes) return 0;
+  const ratio = Math.min(1, j.downloaded / j.total_bytes);
+  if (j.source_url.includes("youtu") && isYouTubeUrl(j.source_url)) return 95 * ratio;
+  return Math.min(100, (100 * j.downloaded) / j.total_bytes);
+}
 export function eta(j: Job, n: number) {
-  if (!j.total_bytes || !n || j.status !== "active") return "—";
-  const s = Math.ceil((j.total_bytes - j.downloaded) / n);
+  if (!j.total_bytes || j.status !== "active") return "—";
+  const s = j.youtube_progress
+    ? j.youtube_progress.eta_secs
+    : n > 0 ? Math.ceil((j.total_bytes - j.downloaded) / n) : null;
+  if (s === null) return "—";
   return s > 3600
     ? Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m"
     : s >= 60

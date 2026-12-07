@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -6,17 +6,14 @@ use std::{
     fmt,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, OnceLock,
-    },
+    sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
     process::Command,
-    sync::{watch, Mutex},
+    sync::watch,
 };
 
 use crate::engine::{telemetry::Snapshot, Engine};
@@ -28,8 +25,9 @@ const THUMB_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_THUMB_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 const YOUTUBE_EXTRACTOR_ARGS: &str = "youtube:player_client=tv,web_embedded,mweb,web";
-const SF_PROG_DOWNLOAD_TEMPLATE: &str = "download:SF_PROG:%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(info.vcodec)s|%(info.acodec)s";
-const SF_PROG_POSTPROCESS_TEMPLATE: &str = "postprocess:SF_POST:%(progress.status)s|%(info.vcodec)s|%(info.acodec)s";
+const SF_PROG_DOWNLOAD_TEMPLATE: &str = "download:SF_PROG:%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.filename)s";
+const SF_PROG_POSTPROCESS_TEMPLATE: &str =
+    "postprocess:SF_POST:%(progress.status)s|%(progress.postprocessor,postprocessor)s";
 const RESOLUTION_BUCKETS: &[(u32, &str)] = &[
     (2160, "4K (2160p)"),
     (1440, "1440p"),
@@ -71,7 +69,7 @@ impl fmt::Display for YouTubeError {
             ),
             Self::EngineMissing(bin) => write!(
                 f,
-                "Could not prepare built-in media engine ({bin}). Check your internet connection and retry."
+                "SignalField could not run {bin}. Install it on PATH or reinstall the bundled media tools."
             ),
             Self::TimedOut => write!(
                 f,
@@ -86,8 +84,12 @@ impl std::error::Error for YouTubeError {}
 
 pub fn classify_ytdlp_error(stderr: &str) -> YouTubeError {
     let lower = stderr.to_ascii_lowercase();
+    if lower.contains("yt-dlp not found") {
+        return YouTubeError::EngineMissing("yt-dlp".into());
+    }
     if lower.contains("ffmpeg not found")
         || lower.contains("ffmpeg is not installed")
+        || lower.contains("ffprobe and ffmpeg not found")
         || lower.contains("ffprobe and avprobe not found")
         || (lower.contains("ffmpeg/avconv") && lower.contains("not found"))
     {
@@ -133,69 +135,188 @@ pub fn classify_ytdlp_error(stderr: &str) -> YouTubeError {
         return YouTubeError::RateLimited403;
     }
 
-    let hint = stderr
-        .lines()
-        .rev()
-        .map(str::trim)
-        .find(|l| l.starts_with("ERROR:"))
-        .or_else(|| {
-            stderr
-                .lines()
-                .rev()
-                .map(str::trim)
-                .find(|l| !l.is_empty() && !l.starts_with("WARNING:"))
-        })
-        .unwrap_or("yt-dlp failed to process this video.");
-    YouTubeError::CommandFailed(hint.to_string())
+    let message = if lower.contains("no space left")
+        || lower.contains("disk full")
+        || lower.contains("not enough space")
+    {
+        "The destination drive is full. Free some space and try again."
+    } else if lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("connection reset")
+    {
+        "The network connection timed out or was interrupted. Try again."
+    } else if lower.contains("sign in") || lower.contains("login required") {
+        "YouTube requires sign-in to access this video."
+    } else if lower.contains("unavailable") || lower.contains("has been removed") {
+        "This video is unavailable. Check the video link."
+    } else if lower.contains("ffmpeg") || lower.contains("postprocessing") || lower.contains("mux")
+    {
+        "Media conversion failed. Check available disk space and try another format."
+    } else if lower.contains("format is not available") {
+        "This format is no longer available. Refresh the video details."
+    } else {
+        "The media download failed. Check the link and try again."
+    };
+    YouTubeError::CommandFailed(message.into())
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub struct QueueProgress {
+    pub percent: f64,
+    pub received: u64,
+    pub total: Option<u64>,
+    pub eta_secs: Option<u64>,
+    pub muxing: bool,
+}
+
+// Sample byte deltas at the IPC cadence. Smoothing uses elapsed time so it
+// behaves the same across stream boundaries and irregular progress reports.
+struct RateMeter {
+    at: Instant,
+    bytes: u64,
+    smoothed: f64,
+}
+
+impl RateMeter {
+    fn sample(&mut self, now: Instant, p: &ProgressNormalizer) -> QueueProgress {
+        let elapsed = now.duration_since(self.at).as_secs_f64();
+        let received = p.received();
+        if elapsed > 0.0 {
+            let rate = received.saturating_sub(self.bytes) as f64 / elapsed;
+            let weight = if self.smoothed == 0.0 {
+                1.0
+            } else {
+                1.0 - (-elapsed / 2.0).exp()
+            };
+            self.smoothed += weight * (rate - self.smoothed);
+        }
+        self.at = now;
+        self.bytes = received;
+        let muxing = p.stage == DownloadStage::Muxing;
+        let total =
+            (p.combined_total > 0 && p.combined_total >= received).then_some(p.combined_total);
+        let eta_secs = total
+            .filter(|_| !muxing && self.smoothed >= 1.0)
+            .map(|t| ((t - received) as f64 / self.smoothed).ceil() as u64);
+        QueueProgress {
+            percent: p.percent,
+            received,
+            total,
+            eta_secs,
+            muxing,
+        }
+    }
 }
 
 struct YoutubeJob {
     cancel_tx: watch::Sender<bool>,
     done_rx: watch::Receiver<bool>,
+    progress: Option<QueueProgress>,
+}
+
+#[derive(Default)]
+struct Jobs {
+    closing: bool,
+    next_probe: i64,
+    active: HashMap<i64, YoutubeJob>,
 }
 
 pub struct JobCompletionGuard {
+    jobs: Arc<std::sync::Mutex<Jobs>>,
+    id: i64,
     done_tx: watch::Sender<bool>,
 }
 
 impl Drop for JobCompletionGuard {
     fn drop(&mut self) {
-        let _ = self.done_tx.send(true);
+        let mut jobs = self.jobs.lock().unwrap();
+        jobs.active.remove(&self.id);
+        self.done_tx.send_replace(true);
     }
 }
 
 #[derive(Default)]
 pub struct YoutubeState {
-    jobs: Mutex<HashMap<i64, YoutubeJob>>,
+    jobs: Arc<std::sync::Mutex<Jobs>>,
 }
 
 impl YoutubeState {
-    pub async fn register(&self, id: i64) -> (watch::Receiver<bool>, JobCompletionGuard) {
+    fn register(&self, id: i64) -> Result<(watch::Receiver<bool>, JobCompletionGuard), String> {
+        let mut jobs = self.jobs.lock().unwrap();
+        // Download row IDs are positive; probes have no queue row.
+        let id = if id == 0 {
+            jobs.next_probe -= 1;
+            jobs.next_probe
+        } else {
+            id
+        };
+        if jobs.closing {
+            return Err("SignalField is closing.".into());
+        }
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let (done_tx, done_rx) = watch::channel(false);
+        jobs.active.insert(
+            id,
+            YoutubeJob {
+                cancel_tx,
+                done_rx,
+                progress: None,
+            },
+        );
+        Ok((
+            cancel_rx,
+            JobCompletionGuard {
+                jobs: self.jobs.clone(),
+                id,
+                done_tx,
+            },
+        ))
+    }
+
+    pub fn progress(&self) -> HashMap<i64, QueueProgress> {
         self.jobs
             .lock()
-            .await
-            .insert(id, YoutubeJob { cancel_tx, done_rx });
-        (cancel_rx, JobCompletionGuard { done_tx })
+            .unwrap()
+            .active
+            .iter()
+            .filter_map(|(&id, j)| Some((id, j.progress?)))
+            .collect()
+    }
+
+    fn set_progress(&self, id: i64, progress: QueueProgress) {
+        if let Some(j) = self.jobs.lock().unwrap().active.get_mut(&id) {
+            j.progress = Some(progress);
+        }
     }
 
     pub async fn cancel(&self, id: i64) -> bool {
-        let job = self.jobs.lock().await.remove(&id);
-        let Some(mut job) = job else {
-            return false;
+        let mut done = {
+            let jobs = self.jobs.lock().unwrap();
+            let Some(job) = jobs.active.get(&id) else {
+                return false;
+            };
+            job.cancel_tx.send_replace(true);
+            job.done_rx.clone()
         };
-        let _ = job.cancel_tx.send(true);
-        let _ = tokio::time::timeout(
-            Duration::from_secs(5),
-            job.done_rx.wait_for(|&done| done),
-        )
-        .await;
+        let _ = done.wait_for(|&finished| finished).await;
         true
     }
 
-    pub async fn unregister(&self, id: i64) {
-        self.jobs.lock().await.remove(&id);
+    pub async fn shutdown(&self) {
+        let receivers: Vec<_> = {
+            let mut jobs = self.jobs.lock().unwrap();
+            jobs.closing = true;
+            jobs.active
+                .values()
+                .map(|job| {
+                    job.cancel_tx.send_replace(true);
+                    job.done_rx.clone()
+                })
+                .collect()
+        };
+        for mut done in receivers {
+            let _ = done.wait_for(|&finished| finished).await;
+        }
     }
 }
 
@@ -204,6 +325,8 @@ impl YoutubeState {
 pub struct YouTubeVideoOption {
     pub height: u32,
     pub label: String,
+    pub mp4_selector: Option<String>,
+    pub webm_selector: Option<String>,
     pub mp4_bytes: Option<u64>,
     pub webm_bytes: Option<u64>,
 }
@@ -214,6 +337,8 @@ pub struct YouTubeAudioOption {
     pub format: String,
     pub label: String,
     pub quality: String,
+    pub selector: Option<String>,
+    pub transfer_bytes: Option<u64>,
     pub estimated_bytes: Option<u64>,
 }
 
@@ -234,6 +359,8 @@ pub struct YouTubeProbe {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YouTubeDownloadRequest {
+    pub selector: Option<String>,
+    pub transfer_bytes: Option<u64>,
     pub url: String,
     pub media_type: String,
     pub resolution: Option<u32>,
@@ -250,6 +377,9 @@ struct RawThumb {
 
 #[derive(Deserialize)]
 struct RawFormat {
+    #[serde(default)]
+    has_drm: serde_json::Value,
+    format_id: Option<String>,
     vcodec: Option<String>,
     acodec: Option<String>,
     height: Option<u32>,
@@ -276,28 +406,20 @@ struct RawProbe {
 #[derive(Debug, PartialEq)]
 enum SfProgKind {
     Download {
-        status: String,
-        downloaded_bytes: u64,
-        total_bytes: Option<u64>,
-        total_bytes_estimate: Option<u64>,
-        speed_bps: Option<u64>,
-        vcodec: Option<String>,
-        acodec: Option<String>,
+        finished: bool,
+        downloaded: Option<u64>,
+        total: Option<u64>,
+        estimate: Option<u64>,
+        stream: Option<String>,
     },
     PostProcess {
-        status: String,
+        finished: bool,
     },
 }
 
 #[derive(Debug, PartialEq)]
 enum ParsedLine {
-    Destination,
     SfProg(SfProgKind),
-    Progress {
-        percent: f64,
-        phase_total_bytes: u64,
-        speed_bps: Option<u64>,
-    },
     PostProcessing,
     Other,
 }
@@ -325,37 +447,33 @@ pub fn normalize_youtube_url(raw: &str) -> Result<String> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         bail!("YouTube links cannot include credentials.");
     }
-    let host = parsed
-        .host_str()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
     let path = parsed.path();
-    let valid_watch = match host.as_str() {
-        "youtu.be" => {
-            let slug = path.trim_matches('/');
-            !slug.is_empty() && !slug.contains('/')
-        }
+    let id = match host.as_str() {
+        "youtu.be" => Some(path.trim_matches('/').to_owned()),
         "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com" => {
             if path == "/watch" {
                 parsed
                     .query_pairs()
-                    .any(|(k, v)| k == "v" && !v.trim().is_empty())
+                    .find(|(k, _)| k == "v")
+                    .map(|(_, v)| v.into_owned())
             } else {
-                path.starts_with("/shorts/")
-                    .then(|| path.trim_start_matches("/shorts/").trim_matches('/'))
-                    .is_some_and(|id| !id.is_empty())
-                    || path
-                        .starts_with("/live/")
-                        .then(|| path.trim_start_matches("/live/").trim_matches('/'))
-                        .is_some_and(|id| !id.is_empty())
+                path.strip_prefix("/shorts/")
+                    .or_else(|| path.strip_prefix("/live/"))
+                    .map(|s| s.trim_end_matches('/').to_owned())
             }
         }
-        _ => false,
+        _ => None,
     };
-    if !valid_watch {
-        bail!("Paste a direct YouTube, Shorts, or YouTube Music video link.");
-    }
-    Ok(trimmed.to_string())
+    let id = id
+        .filter(|id| {
+            !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        })
+        .context("Paste a direct YouTube, Shorts, or YouTube Music video link.")?;
+    Ok(format!("https://www.youtube.com/watch?v={id}"))
 }
 
 fn target_triple() -> &'static str {
@@ -431,12 +549,15 @@ fn sidecar_search_paths(
     }
     if let Some(path_env) = path_env {
         for dir in std::env::split_paths(path_env) {
-            out.push(dir.join(&plain));
+            if dir.is_absolute() {
+                out.push(dir.join(&plain));
+            }
         }
     }
     out
 }
 
+#[cfg(test)]
 fn resolve_from_paths(
     candidates: impl IntoIterator<Item = PathBuf>,
     base_name: &str,
@@ -479,168 +600,36 @@ fn apply_js_runtime(cmd: &mut Command) {
     }
 }
 
-pub fn resolve_sidecar(
+async fn ensure_sidecar(
     app: &AppHandle,
-    base_name: &str,
+    name: &str,
+    cancel: &mut watch::Receiver<bool>,
 ) -> std::result::Result<PathBuf, YouTubeError> {
-    resolve_from_paths(sidecar_candidates(app, base_name), base_name)
-}
-
-static SIDECAR_BOOTSTRAP_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-
-fn sidecar_bootstrap_url(base_name: &str) -> Option<&'static str> {
-    match base_name {
-        "yt-dlp" => {
-            #[cfg(windows)]
-            {
-                Some("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe")
-            }
-            #[cfg(target_os = "macos")]
-            {
-                Some("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos")
-            }
-            #[cfg(all(unix, not(target_os = "macos")))]
-            {
-                Some("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp")
-            }
-        }
-        "ffmpeg" => {
-            #[cfg(all(windows, target_arch = "x86_64"))]
-            {
-                Some("https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip")
-            }
-            #[cfg(not(all(windows, target_arch = "x86_64")))]
-            {
-                None
-            }
-        }
-        _ => None,
-    }
-}
-
-async fn download_to_file(url: &str, dest_part: &Path) -> Result<()> {
-    let client = reqwest::Client::builder()
-        .https_only(true)
-        .timeout(Duration::from_secs(180))
-        .build()?;
-    let mut response = client
-        .get(url)
-        .header(reqwest::header::USER_AGENT, "SignalField-MediaBootstrap")
-        .send()
-        .await?
-        .error_for_status()?;
-    let mut file = tokio::fs::File::create(dest_part).await?;
-    while let Some(chunk) = response.chunk().await? {
-        file.write_all(&chunk).await?;
-    }
-    file.flush().await?;
-    Ok(())
-}
-
-#[cfg(windows)]
-async fn extract_ffmpeg_from_zip(zip_path: &Path, dest_part: &Path) -> Result<()> {
-    let script = concat!(
-        "Add-Type -AssemblyName System.IO.Compression.FileSystem;",
-        "$arch=[System.IO.Compression.ZipFile]::OpenRead($env:SF_ZIP_PATH);",
-        "try{",
-        "$entry=$arch.Entries | Where-Object { $_.FullName -match '(^|/)bin/ffmpeg\\.exe$' } | Select-Object -First 1;",
-        "if(-not $entry){ throw 'ffmpeg.exe not found in archive'; }",
-        "[System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$env:SF_OUT_PATH,$true);",
-        "}finally{$arch.Dispose();}"
-    );
-    let mut cmd = spawn_hidden_command(Path::new("powershell.exe"));
-    cmd.env("SF_ZIP_PATH", zip_path)
-        .env("SF_OUT_PATH", dest_part)
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            script,
-        ]);
-    let output = tokio::time::timeout(Duration::from_secs(90), cmd.output())
-        .await
-        .map_err(|_| anyhow!("Timed out extracting built-in ffmpeg"))??;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("Failed extracting built-in ffmpeg: {}", stderr.trim());
-    }
-    Ok(())
-}
-
-pub async fn ensure_sidecar(
-    app: &AppHandle,
-    base_name: &str,
-) -> std::result::Result<PathBuf, YouTubeError> {
-    if let Ok(found) = resolve_sidecar(app, base_name) {
-        return Ok(found);
-    }
-    let lock = SIDECAR_BOOTSTRAP_LOCK.get_or_init(|| Mutex::new(()));
-    let _guard = lock.lock().await;
-    if let Ok(found) = resolve_sidecar(app, base_name) {
-        return Ok(found);
-    }
-
-    let Some(download_url) = sidecar_bootstrap_url(base_name) else {
-        return Err(YouTubeError::EngineMissing(base_name.to_string()));
-    };
-    let Ok(app_data_dir) = app.path().app_data_dir() else {
-        return Err(YouTubeError::EngineMissing(base_name.to_string()));
-    };
-    let bin_dir = app_data_dir.join("bin");
-    if tokio::fs::create_dir_all(&bin_dir).await.is_err() {
-        return Err(YouTubeError::EngineMissing(base_name.to_string()));
-    }
-
-    let final_path = bin_dir.join(format!("{base_name}{}", exe_suffix()));
-    let part_path = bin_dir.join(format!("{base_name}{}.part", exe_suffix()));
-    let _ = tokio::fs::remove_file(&part_path).await;
-
-    if base_name == "ffmpeg" {
-        #[cfg(windows)]
-        {
-            let zip_part = bin_dir.join("ffmpeg-bootstrap.zip.part");
-            let _ = tokio::fs::remove_file(&zip_part).await;
-            println!("[SignalField Media] Bootstrapping built-in ffmpeg into {}", bin_dir.display());
-            if let Err(err) = download_to_file(download_url, &zip_part).await {
-                eprintln!("[SignalField Media] Failed downloading ffmpeg: {err}");
-                let _ = tokio::fs::remove_file(&zip_part).await;
-                return Err(YouTubeError::EngineMissing(base_name.to_string()));
-            }
-            if let Err(err) = extract_ffmpeg_from_zip(&zip_part, &part_path).await {
-                eprintln!("[SignalField Media] Failed extracting ffmpeg: {err}");
-                let _ = tokio::fs::remove_file(&zip_part).await;
-                let _ = tokio::fs::remove_file(&part_path).await;
-                return Err(YouTubeError::EngineMissing(base_name.to_string()));
-            }
-            let _ = tokio::fs::remove_file(&zip_part).await;
-        }
-        #[cfg(not(windows))]
-        {
-            return Err(YouTubeError::EngineMissing(base_name.to_string()));
-        }
+    let flag = if name == "ffmpeg" {
+        "-version"
     } else {
-        println!("[SignalField Media] Bootstrapping built-in {base_name} into {}", bin_dir.display());
-        if let Err(err) = download_to_file(download_url, &part_path).await {
-            eprintln!("[SignalField Media] Failed downloading {base_name}: {err}");
-            let _ = tokio::fs::remove_file(&part_path).await;
-            return Err(YouTubeError::EngineMissing(base_name.to_string()));
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&part_path, std::fs::Permissions::from_mode(0o755));
+        "--version"
+    };
+    for candidate in sidecar_candidates(app, name)
+        .into_iter()
+        .filter(|p| p.is_file())
+    {
+        let mut cmd = spawn_hidden_command(&candidate);
+        cmd.arg(flag).stdout(Stdio::null()).stderr(Stdio::null());
+        let Ok(mut child) = cmd.spawn() else { continue };
+        tokio::select! {
+            _ = cancel.changed() => {
+                terminate_and_reap_child(&mut child).await;
+                return Err(YouTubeError::CommandFailed("SignalField is closing.".into()));
+            }
+            result = tokio::time::timeout(PROBE_TIMEOUT, child.wait()) => match result {
+                Ok(Ok(status)) if status.success() => return Ok(candidate),
+                Err(_) => terminate_and_reap_child(&mut child).await,
+                _ => {}
+            },
         }
     }
-
-    if let Err(err) = tokio::fs::rename(&part_path, &final_path).await {
-        eprintln!("[SignalField Media] Failed finalizing {base_name}: {err}");
-        let _ = tokio::fs::remove_file(&part_path).await;
-        return Err(YouTubeError::EngineMissing(base_name.to_string()));
-    }
-    println!("[SignalField Media] Built-in {base_name} ready at {}", final_path.display());
-    Ok(final_path)
+    Err(YouTubeError::EngineMissing(name.to_owned()))
 }
 
 fn spawn_hidden_command(binary: &Path) -> Command {
@@ -693,7 +682,7 @@ async fn kill_process_tree(pid: Option<u32>) {
         if let Ok(pgid) = i32::try_from(pid) {
             if pgid > 0 {
                 unsafe {
-                    let _ = libc::killpg(pgid, libc::SIGTERM);
+                    let _ = libc::killpg(pgid, libc::SIGKILL);
                 }
             }
         }
@@ -734,6 +723,7 @@ fn build_probe_args(url: &str) -> Vec<String> {
     vec![
         "--extractor-args".to_string(),
         YOUTUBE_EXTRACTOR_ARGS.to_string(),
+        "--ignore-config".to_string(),
         "-J".to_string(),
         "--no-playlist".to_string(),
         "--no-warnings".to_string(),
@@ -749,10 +739,21 @@ fn build_download_args(
     resolution: u32,
     format: &str,
     template: &str,
+    selected: Option<&str>,
 ) -> Vec<String> {
     let mut args = vec![
         "--extractor-args".to_string(),
         YOUTUBE_EXTRACTOR_ARGS.to_string(),
+        "--ignore-config".to_string(),
+        "--no-colors".to_string(),
+        "--retries".to_string(),
+        "5".to_string(),
+        "--fragment-retries".to_string(),
+        "5".to_string(),
+        "--retry-sleep".to_string(),
+        "linear=1::2".to_string(),
+        "--concurrent-fragments".to_string(),
+        "4".to_string(),
         "--newline".to_string(),
         "--progress".to_string(),
         "--progress-template".to_string(),
@@ -767,12 +768,14 @@ fn build_download_args(
     ];
     if is_video {
         let selector =
-            format!("bestvideo[height<={resolution}]+bestaudio/best[height<={resolution}]/best");
+            format!("bestvideo[height<={resolution}]+bestaudio/best[height<={resolution}]");
         args.push("-f".to_string());
-        args.push(selector);
+        args.push(selected.map(str::to_owned).unwrap_or(selector));
+        args.extend(["--remux-video".into(), format.to_owned()]);
         args.push("--merge-output-format".to_string());
         args.push(format.to_string());
     } else {
+        args.extend(["-f".into(), selected.unwrap_or("bestaudio/best").into()]);
         args.push("-x".to_string());
         args.push("--audio-format".to_string());
         args.push(format.to_string());
@@ -827,7 +830,7 @@ fn build_probe_options(
     let has_video = |f: &&RawFormat| f.vcodec.as_deref().is_some_and(|c| c != "none");
     let has_audio = |f: &&RawFormat| f.acodec.as_deref().is_some_and(|c| c != "none");
 
-    let best_audio_bytes = |prefer_ext: Option<&str>| -> Option<u64> {
+    let best_audio = |prefer_ext: Option<&str>| -> Option<&RawFormat> {
         let audio_only: Vec<&RawFormat> = formats
             .iter()
             .filter(|f| !has_video(f) && has_audio(f))
@@ -844,22 +847,20 @@ fn build_probe_options(
                 })
                 .copied()
         });
-        preferred
-            .or_else(|| {
-                audio_only
-                    .into_iter()
-                    .max_by(|a, b| {
-                        a.abr
-                            .or(a.tbr)
-                            .unwrap_or(0.0)
-                            .total_cmp(&b.abr.or(b.tbr).unwrap_or(0.0))
-                    })
+        preferred.or_else(|| {
+            audio_only.into_iter().max_by(|a, b| {
+                a.abr
+                    .or(a.tbr)
+                    .unwrap_or(0.0)
+                    .total_cmp(&b.abr.or(b.tbr).unwrap_or(0.0))
             })
-            .and_then(|f| estimate_stream_bytes(f, duration_secs))
+        })
     };
 
-    let best_mp4_audio = best_audio_bytes(Some("m4a"));
-    let best_webm_audio = best_audio_bytes(Some("webm"));
+    let mp4_audio = best_audio(Some("m4a"));
+    let webm_audio = best_audio(Some("webm"));
+    let best_mp4_audio = mp4_audio.and_then(|f| estimate_stream_bytes(f, duration_secs));
+    let best_webm_audio = webm_audio.and_then(|f| estimate_stream_bytes(f, duration_secs));
 
     let max_height = formats
         .iter()
@@ -882,7 +883,10 @@ fn build_probe_options(
         buckets.push((capped, if capped <= 360 { "360p" } else { "480p" }));
     }
 
-    let estimate_for_container = |target_h: u32, prefer_ext: &str, audio_bytes: Option<u64>| -> Option<u64> {
+    let select_for_container = |target_h: u32,
+                                prefer_ext: &str,
+                                audio: Option<&RawFormat>|
+     -> Option<(Option<String>, Option<u64>)> {
         let candidates: Vec<&RawFormat> = formats
             .iter()
             .filter(|f| has_video(f) && f.height.is_some_and(|h| h <= target_h))
@@ -917,26 +921,36 @@ fn build_probe_options(
                     .max_by(|a, b| rank_format(a, b))
                     .copied()
             })
-            .or_else(|| {
-                at_top_height
-                    .into_iter()
-                    .max_by(|a, b| rank_format(&a, &b))
-            })?;
-        let base = estimate_stream_bytes(chosen, duration_secs)?;
+            .or_else(|| at_top_height.into_iter().max_by(|a, b| rank_format(&a, &b)))?;
+        let base = estimate_stream_bytes(chosen, duration_secs);
+        let video_id = chosen.format_id.clone();
         if has_audio(&chosen) {
-            Some(base)
+            Some((video_id, base))
         } else {
-            Some(base + audio_bytes.unwrap_or(0))
+            let audio_id = audio.and_then(|a| a.format_id.as_ref());
+            let selector = video_id.zip(audio_id).map(|(v, a)| format!("{v}+{a}"));
+            let size = base
+                .zip(audio.and_then(|a| estimate_stream_bytes(a, duration_secs)))
+                .map(|(v, a)| v.saturating_add(a));
+            Some((selector, size))
         }
     };
 
     let video_options = buckets
         .into_iter()
-        .map(|(height, label)| YouTubeVideoOption {
-            height,
-            label: label.to_string(),
-            mp4_bytes: estimate_for_container(height, "mp4", best_mp4_audio),
-            webm_bytes: estimate_for_container(height, "webm", best_webm_audio),
+        .map(|(height, label)| {
+            let (mp4_selector, mp4_bytes) =
+                select_for_container(height, "mp4", mp4_audio).unwrap_or_default();
+            let (webm_selector, webm_bytes) =
+                select_for_container(height, "webm", webm_audio).unwrap_or_default();
+            YouTubeVideoOption {
+                height,
+                label: label.into(),
+                mp4_selector,
+                mp4_bytes,
+                webm_selector,
+                webm_bytes,
+            }
         })
         .collect();
 
@@ -947,24 +961,32 @@ fn build_probe_options(
     let audio_options = vec![
         YouTubeAudioOption {
             format: "mp3".to_string(),
+            selector: mp4_audio.and_then(|f| f.format_id.clone()),
+            transfer_bytes: best_mp4_audio,
             label: "MP3".to_string(),
             quality: "320 kbps".to_string(),
             estimated_bytes: dur_u64.map(|d| d * 320_000 / 8).or(best_mp4_audio),
         },
         YouTubeAudioOption {
             format: "m4a".to_string(),
+            selector: mp4_audio.and_then(|f| f.format_id.clone()),
+            transfer_bytes: best_mp4_audio,
             label: "M4A".to_string(),
             quality: "AAC High".to_string(),
             estimated_bytes: best_mp4_audio.or_else(|| dur_u64.map(|d| d * 192_000 / 8)),
         },
         YouTubeAudioOption {
             format: "opus".to_string(),
+            selector: webm_audio.and_then(|f| f.format_id.clone()),
+            transfer_bytes: best_webm_audio,
             label: "OPUS".to_string(),
             quality: "Original".to_string(),
             estimated_bytes: best_webm_audio.or_else(|| dur_u64.map(|d| d * 160_000 / 8)),
         },
         YouTubeAudioOption {
             format: "wav".to_string(),
+            selector: mp4_audio.and_then(|f| f.format_id.clone()),
+            transfer_bytes: best_mp4_audio,
             label: "WAV".to_string(),
             quality: "Lossless PCM".to_string(),
             estimated_bytes: dur_u64.map(|d| d * 176_400),
@@ -974,7 +996,11 @@ fn build_probe_options(
     (video_options, audio_options)
 }
 
-fn parse_ytdlp_json(url: &str, json_bytes: &[u8], default_output_dir: String) -> Result<(YouTubeProbe, Option<String>)> {
+fn parse_ytdlp_json(
+    url: &str,
+    json_bytes: &[u8],
+    default_output_dir: String,
+) -> Result<(YouTubeProbe, Option<String>)> {
     let raw: RawProbe =
         serde_json::from_slice(json_bytes).context("Could not read YouTube media metadata.")?;
     let title = raw
@@ -992,7 +1018,12 @@ fn parse_ytdlp_json(url: &str, json_bytes: &[u8], default_output_dir: String) ->
         .filter(|d| d.is_finite() && *d > 0.0)
         .map(|d| d.round() as u64);
     let duration_text = format_duration(raw.duration, raw.duration_string.as_deref());
-    let formats = raw.formats.unwrap_or_default();
+    let mut formats = raw.formats.unwrap_or_default();
+    formats.retain(|f| {
+        f.has_drm.as_bool() != Some(true)
+            && f.vcodec.as_deref() != Some("images")
+            && f.ext.as_deref() != Some("mhtml")
+    });
     let (video_options, audio_options) = build_probe_options(&formats, raw.duration);
     let thumb_url = raw
         .thumbnail
@@ -1030,7 +1061,13 @@ async fn fetch_thumbnail_data_url(url: &str) -> Option<String> {
         .timeout(THUMB_TIMEOUT)
         .build()
         .ok()?;
-    let mut response = client.get(parsed).send().await.ok()?.error_for_status().ok()?;
+    let mut response = client
+        .get(parsed)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
     let mime = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -1056,10 +1093,7 @@ async fn fetch_thumbnail_data_url(url: &str) -> Option<String> {
     Some(format!("data:{mime};base64,{encoded}"))
 }
 
-async fn read_pipe_capped(
-    pipe: Option<impl tokio::io::AsyncRead + Unpin>,
-    cap: usize,
-) -> Vec<u8> {
+async fn read_pipe_capped(pipe: Option<impl tokio::io::AsyncRead + Unpin>, cap: usize) -> Vec<u8> {
     let Some(mut reader) = pipe else {
         return Vec::new();
     };
@@ -1082,11 +1116,11 @@ async fn read_pipe_capped(
 #[tauri::command]
 pub async fn probe_youtube_media(app: AppHandle, url: String) -> Result<YouTubeProbe, String> {
     let normalized = normalize_youtube_url(&url).map_err(|e| format!("{e:#}"))?;
-    let ytdlp = ensure_sidecar(&app, "yt-dlp").await.map_err(|e| e.to_string())?;
-    let prefetch_app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let _ = ensure_sidecar(&prefetch_app, "ffmpeg").await;
-    });
+    let state = app.state::<YoutubeState>();
+    let (mut cancel, _guard) = state.register(0)?;
+    let ytdlp = ensure_sidecar(&app, "yt-dlp", &mut cancel)
+        .await
+        .map_err(|e| e.to_string())?;
     let default_dir = crate::space::configured_save_dir(&app, &app.state::<Engine>().db)
         .await
         .to_string_lossy()
@@ -1105,22 +1139,25 @@ pub async fn probe_youtube_media(app: AppHandle, url: String) -> Result<YouTubeP
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let (stdout_bytes, stderr_bytes, status_res) =
-        match tokio::time::timeout(PROBE_TIMEOUT, async {
-            tokio::join!(
-                read_pipe_capped(stdout, 16 * 1024 * 1024),
-                read_pipe_capped(stderr, MAX_STDERR_BYTES),
-                child.wait(),
-            )
-        })
-        .await
-        {
-            Ok(res) => res,
-            Err(_) => {
-                terminate_and_reap_child(&mut child).await;
-                return Err(YouTubeError::TimedOut.to_string());
-            }
-        };
+    let (stdout_bytes, stderr_bytes, status_res) = tokio::select! {
+        _ = cancel.changed() => {
+            terminate_and_reap_child(&mut child).await;
+            return Err("SignalField is closing.".into());
+        }
+        result = tokio::time::timeout(PROBE_TIMEOUT, async {
+        tokio::join!(
+            read_pipe_capped(stdout, 16 * 1024 * 1024),
+            read_pipe_capped(stderr, MAX_STDERR_BYTES),
+            child.wait(),
+        )
+    }) => match result {
+        Ok(res) => res,
+        Err(_) => {
+            terminate_and_reap_child(&mut child).await;
+            return Err(YouTubeError::TimedOut.to_string());
+        }
+    },
+    };
 
     let status = status_res.map_err(|e| format!("Could not read yt-dlp output: {e}"))?;
     if !status.success() {
@@ -1131,7 +1168,10 @@ pub async fn probe_youtube_media(app: AppHandle, url: String) -> Result<YouTubeP
     let (mut probe, thumb_url) =
         parse_ytdlp_json(&normalized, &stdout_bytes, default_dir).map_err(|e| format!("{e:#}"))?;
     if let Some(turl) = thumb_url {
-        probe.thumbnail_data_url = fetch_thumbnail_data_url(&turl).await;
+        probe.thumbnail_data_url = tokio::select! {
+            image = fetch_thumbnail_data_url(&turl) => image,
+            _ = cancel.changed() => return Err("SignalField is closing.".into()),
+        };
     }
     Ok(probe)
 }
@@ -1161,6 +1201,9 @@ fn sanitize_filename(raw: &str) -> String {
 
 fn parse_size_token(token: &str) -> Option<u64> {
     let trimmed = token.trim().trim_start_matches('~').trim();
+    if let Ok(bytes) = trimmed.parse::<u64>() {
+        return Some(bytes);
+    }
     let split = trimmed
         .find(|c: char| !c.is_ascii_digit() && c != '.')
         .unwrap_or(trimmed.len());
@@ -1187,123 +1230,57 @@ fn parse_size_token(token: &str) -> Option<u64> {
     Some((number * factor).round() as u64)
 }
 
-fn parse_ytdlp_opt_u64(raw: &str) -> Option<u64> {
-    let t = raw.trim();
-    if t.is_empty()
-        || t.eq_ignore_ascii_case("na")
-        || t.eq_ignore_ascii_case("none")
-        || t.eq_ignore_ascii_case("null")
-    {
-        return None;
-    }
-    if let Ok(v) = t.parse::<u64>() {
-        return Some(v);
-    }
-    let f: f64 = t.parse().ok()?;
-    if f.is_finite() && f >= 0.0 {
-        Some(f.round() as u64)
-    } else {
-        None
-    }
-}
-
-fn parse_ytdlp_opt_codec(raw: &str) -> Option<String> {
-    let t = raw.trim();
-    if t.is_empty()
-        || t.eq_ignore_ascii_case("na")
-        || t.eq_ignore_ascii_case("none")
-        || t.eq_ignore_ascii_case("null")
-    {
-        None
-    } else {
-        Some(t.to_string())
-    }
-}
-
-fn parse_sf_prog_line(payload: &str) -> Option<SfProgKind> {
-    let parts: Vec<&str> = payload.split('|').collect();
-    let head = parts.first()?.trim();
-    if head.eq_ignore_ascii_case("postprocess") {
-        let status = parts
-            .get(1)
-            .map(|s| s.trim().to_ascii_lowercase())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "started".to_string());
-        return Some(SfProgKind::PostProcess { status });
-    }
-    if parts.len() < 3 {
-        return None;
-    }
-    let status = head.to_ascii_lowercase();
-    let downloaded_bytes = parts.get(1).and_then(|s| parse_ytdlp_opt_u64(s)).unwrap_or(0);
-    let total_bytes = parts.get(2).and_then(|s| parse_ytdlp_opt_u64(s));
-    let total_bytes_estimate = parts.get(3).and_then(|s| parse_ytdlp_opt_u64(s));
-    let speed_bps = parts.get(4).and_then(|s| parse_ytdlp_opt_u64(s));
-    let vcodec = parts.get(5).and_then(|s| parse_ytdlp_opt_codec(s));
-    let acodec = parts.get(6).and_then(|s| parse_ytdlp_opt_codec(s));
-    Some(SfProgKind::Download {
-        status,
-        downloaded_bytes,
-        total_bytes,
-        total_bytes_estimate,
-        speed_bps,
-        vcodec,
-        acodec,
-    })
-}
-
 fn parse_ytdlp_progress_line(line: &str) -> ParsedLine {
-    let trimmed = line.trim();
-    if let Some(payload) = trimmed.strip_prefix("SF_POST:") {
-        let status = payload
-            .split('|')
-            .next()
-            .map(|s| s.trim().to_ascii_lowercase())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "started".to_string());
-        return ParsedLine::SfProg(SfProgKind::PostProcess { status });
+    let line = line.trim();
+    if let Some(payload) = line.strip_prefix("SF_PROG:") {
+        let mut fields = payload.splitn(7, '|');
+        let finished = match fields.next() {
+            Some("downloading") => false,
+            Some("finished") => true,
+            _ => return ParsedLine::Other,
+        };
+        let mut bytes = || fields.next().and_then(parse_size_token);
+        let downloaded = bytes();
+        let total = bytes();
+        let estimate = bytes();
+        let stream = fields
+            .nth(2)
+            .filter(|s| !matches!(*s, "" | "NA" | "None"))
+            .map(str::to_owned);
+        return ParsedLine::SfProg(SfProgKind::Download {
+            finished,
+            downloaded,
+            total,
+            estimate,
+            stream,
+        });
     }
-    if let Some(payload) = trimmed.strip_prefix("SF_PROG:") {
-        return parse_sf_prog_line(payload)
-            .map(ParsedLine::SfProg)
-            .unwrap_or(ParsedLine::Other);
+    if let Some(payload) = line.strip_prefix("SF_POST:") {
+        if let Some((status, name)) = payload.split_once('|') {
+            if matches!(
+                name.trim_start_matches("FFmpeg"),
+                "Merger" | "ExtractAudio" | "VideoRemuxer" | "VideoConvertor"
+            ) || name.starts_with("Fixup")
+            {
+                return ParsedLine::SfProg(SfProgKind::PostProcess {
+                    finished: status == "finished",
+                });
+            }
+        }
     }
-    if trimmed.starts_with("[Merger]")
-        || trimmed.starts_with("[ExtractAudio]")
-        || trimmed.starts_with("[VideoRemuxer]")
-        || trimmed.starts_with("[VideoConvertor]")
-        || trimmed.starts_with("[Fixup")
+    if [
+        "[Merger]",
+        "[ExtractAudio]",
+        "[VideoRemuxer]",
+        "[VideoConvertor]",
+        "[Fixup",
+    ]
+    .iter()
+    .any(|p| line.starts_with(p))
     {
         return ParsedLine::PostProcessing;
     }
-    if trimmed.starts_with("[download] Destination:") {
-        return ParsedLine::Destination;
-    }
-    if !trimmed.starts_with("[download]") {
-        return ParsedLine::Other;
-    }
-    let rest = trimmed.trim_start_matches("[download]").trim();
-    let Some(pct_idx) = rest.find("% of") else {
-        return ParsedLine::Other;
-    };
-    let Ok(percent) = rest[..pct_idx].trim().parse::<f64>() else {
-        return ParsedLine::Other;
-    };
-    let after_of = rest[pct_idx + "% of".len()..].trim_start();
-    let after_of = after_of.trim_start_matches('~').trim_start();
-    let size_token = after_of.split_whitespace().next().unwrap_or("");
-    let Some(phase_total_bytes) = parse_size_token(size_token) else {
-        return ParsedLine::Other;
-    };
-    let speed_bps = rest.split(" at ").nth(1).and_then(|s| {
-        let speed_part = s.split_whitespace().next().unwrap_or("");
-        speed_part.strip_suffix("/s").and_then(parse_size_token)
-    });
-    ParsedLine::Progress {
-        percent: percent.clamp(0.0, 100.0),
-        phase_total_bytes,
-        speed_bps,
-    }
+    ParsedLine::Other
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1313,261 +1290,106 @@ enum DownloadStage {
     Muxing,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct ProgressUpdate {
-    normalized_percent: f64,
-    received_bytes: u64,
-    db_total_bytes: u64,
-    db_downloaded_bytes: u64,
-    stage: DownloadStage,
-    stage_changed: bool,
-}
-
 #[derive(Debug)]
 struct ProgressNormalizer {
-    expect_video: bool,
     stage: DownloadStage,
-    download_phase_index: usize,
-    video_finished: bool,
-    completed_bytes: u64,
-    phase_downloaded: u64,
-    phase_total: u64,
-    max_received: u64,
-    max_percent: f64,
-    known_video_total: Option<u64>,
-    known_audio_total: Option<u64>,
-    fallback_total_est: u64,
+    combined_total: u64,
+    completed_streams_bytes: u64,
+    current_stream_bytes: u64,
+    finished_stream: Option<String>,
+    between_streams: bool,
+    percent: f64,
 }
 
 impl ProgressNormalizer {
-    fn new(expect_video: bool, fallback_total_est: u64) -> Self {
+    fn new(video: bool, probed_total: u64) -> Self {
         Self {
-            expect_video,
-            stage: if expect_video {
+            stage: if video {
                 DownloadStage::Video
             } else {
                 DownloadStage::Audio
             },
-            download_phase_index: 0,
-            video_finished: false,
-            completed_bytes: 0,
-            phase_downloaded: 0,
-            phase_total: 0,
-            max_received: 0,
-            max_percent: 0.0,
-            known_video_total: None,
-            known_audio_total: None,
-            fallback_total_est,
+            combined_total: probed_total,
+            completed_streams_bytes: 0,
+            current_stream_bytes: 0,
+            finished_stream: None,
+            between_streams: false,
+            percent: 0.0,
         }
     }
 
-    fn map_stage_percent(&self, stage: DownloadStage, ratio: f64) -> f64 {
-        let clamped = ratio.clamp(0.0, 1.0);
-        match stage {
-            DownloadStage::Video => clamped * 82.0,
-            DownloadStage::Audio => {
-                if self.expect_video {
-                    82.0 + clamped * 13.0
-                } else {
-                    clamped * 95.0
-                }
-            }
-            DownloadStage::Muxing => 95.0 + clamped * 5.0,
-        }
+    fn received(&self) -> u64 {
+        self.completed_streams_bytes
+            .saturating_add(self.current_stream_bytes)
     }
 
-    fn build_update(&self, stage_changed: bool) -> ProgressUpdate {
-        let actual_from_phases = match (self.known_video_total, self.known_audio_total) {
-            (Some(v), Some(a)) => v.saturating_add(a),
-            (Some(v), None) => v,
-            (None, Some(a)) => a,
-            (None, None) => self.fallback_total_est,
-        };
-        let db_total_bytes = actual_from_phases.max(self.max_received);
-        let db_downloaded_bytes = self.max_received.min(db_total_bytes);
-        ProgressUpdate {
-            normalized_percent: self.max_percent,
-            received_bytes: self.max_received,
-            db_total_bytes,
-            db_downloaded_bytes,
-            stage: self.stage,
-            stage_changed,
-        }
-    }
-
-    fn flush_phase(&mut self) {
-        if self.phase_downloaded > 0 || self.phase_total > 0 {
-            self.completed_bytes = self.completed_bytes.saturating_add(self.phase_downloaded);
-            self.phase_downloaded = 0;
-            self.phase_total = 0;
-            self.download_phase_index += 1;
-        }
-    }
-
-    fn apply(&mut self, parsed: &ParsedLine) -> Option<ProgressUpdate> {
+    fn apply(&mut self, parsed: &ParsedLine) -> Option<()> {
         match parsed {
-            ParsedLine::Destination => {
-                self.flush_phase();
-                if self.expect_video
-                    && self.download_phase_index >= 1
-                    && self.stage == DownloadStage::Video
-                {
-                    self.video_finished = true;
+            ParsedLine::SfProg(SfProgKind::Download {
+                finished,
+                downloaded,
+                total,
+                estimate,
+                stream,
+            }) => {
+                if self.between_streams {
+                    if (stream.is_some() && stream == &self.finished_stream)
+                        || (stream.is_none() && *finished)
+                    {
+                        return None;
+                    }
+                    self.between_streams = false;
                     self.stage = DownloadStage::Audio;
                 }
-                None
-            }
-            ParsedLine::SfProg(SfProgKind::Download {
-                status,
-                downloaded_bytes,
-                total_bytes,
-                total_bytes_estimate,
-                vcodec,
-                acodec,
-                ..
-            }) => {
-                let prev_stage = self.stage;
-                let has_v = vcodec.is_some();
-                let has_a = acodec.is_some();
-                let finished = status.eq_ignore_ascii_case("finished");
-                if self.stage != DownloadStage::Muxing {
-                    let stream_restarted = self.phase_downloaded > 0
-                        && *downloaded_bytes < self.phase_downloaded;
-                    let inferred = if !self.expect_video {
-                        DownloadStage::Audio
-                    } else if self.stage == DownloadStage::Audio || self.video_finished {
-                        DownloadStage::Audio
-                    } else if !has_v && has_a {
-                        DownloadStage::Audio
-                    } else if stream_restarted || self.download_phase_index >= 1 {
-                        DownloadStage::Audio
-                    } else {
-                        DownloadStage::Video
-                    };
-                    if prev_stage == DownloadStage::Video
-                        && inferred == DownloadStage::Audio
-                        && (self.phase_downloaded > 0 || self.phase_total > 0)
+                if let Some(bytes) = downloaded {
+                    self.current_stream_bytes = self.current_stream_bytes.max(*bytes);
+                }
+                // A fragment estimate must never replace the probed combined transfer size.
+                let verified = total.filter(|&t| t > 0 && t >= self.current_stream_bytes);
+                let first_estimate = self.combined_total == 0 && verified.is_none();
+                if let Some(t) = verified {
+                    self.combined_total = self
+                        .combined_total
+                        .max(self.completed_streams_bytes.saturating_add(t));
+                } else if first_estimate {
+                    if let Some(t) =
+                        estimate.filter(|&t| t >= 1_000_000 && t >= self.current_stream_bytes)
                     {
-                        self.flush_phase();
+                        self.combined_total = self.completed_streams_bytes.saturating_add(t);
                     }
-                    self.stage = inferred;
                 }
-
-                let exact_total = total_bytes.filter(|&t| t > 0);
-                let est_total = total_bytes_estimate.filter(|&t| t > 0);
-                let phase_denom = exact_total.or(est_total);
-                if let Some(t) = phase_denom {
-                    self.phase_total = self.phase_total.max(t);
-                }
-                self.phase_downloaded = self.phase_downloaded.max(*downloaded_bytes);
-                let cumulative = self.completed_bytes.saturating_add(self.phase_downloaded);
-                self.max_received = self.max_received.max(cumulative);
-
-                let denom = exact_total
-                    .or_else(|| est_total.map(|e| e.max(self.phase_total)))
-                    .or((self.phase_total > 0).then_some(self.phase_total));
-                let ratio = if finished {
-                    1.0
-                } else if let Some(d) = denom.filter(|&d| d > 0) {
-                    let raw = (*downloaded_bytes as f64 / d as f64).clamp(0.0, 1.0);
-                    if exact_total.is_some() {
-                        raw.min(0.999)
-                    } else {
-                        // Never let an early low total_bytes_estimate pin progress to 100% of stage.
-                        raw.min(0.95)
-                    }
-                } else {
+                self.percent = if self.combined_total == 0 {
                     0.0
-                };
-
-                let stage_pct = self.map_stage_percent(self.stage, ratio);
-                self.max_percent = self.max_percent.max(stage_pct.clamp(0.0, 100.0));
-
-                match self.stage {
-                    DownloadStage::Video => {
-                        let candidate = if finished {
-                            exact_total.or(Some(self.phase_downloaded)).filter(|&v| v > 0)
-                        } else {
-                            denom.or(Some(self.phase_downloaded)).filter(|&v| v > 0)
-                        };
-                        if let Some(v) = candidate {
-                            self.known_video_total = Some(if finished {
-                                v
-                            } else {
-                                self.known_video_total.unwrap_or(0).max(v)
-                            });
-                        }
-                        if finished && self.expect_video {
-                            self.video_finished = true;
-                        }
-                    }
-                    DownloadStage::Audio => {
-                        let candidate = if finished {
-                            exact_total.or(Some(self.phase_downloaded)).filter(|&v| v > 0)
-                        } else {
-                            denom.or(Some(self.phase_downloaded)).filter(|&v| v > 0)
-                        };
-                        if let Some(v) = candidate {
-                            self.known_audio_total = Some(if finished {
-                                v
-                            } else {
-                                self.known_audio_total.unwrap_or(0).max(v)
-                            });
-                        }
-                    }
-                    DownloadStage::Muxing => {}
-                }
-
-                Some(self.build_update(prev_stage != self.stage))
-            }
-            ParsedLine::SfProg(SfProgKind::PostProcess { status }) => {
-                let prev_stage = self.stage;
-                self.stage = DownloadStage::Muxing;
-                let ratio = match status.as_str() {
-                    "finished" => 1.0,
-                    "processing" => 0.5,
-                    _ => 0.0,
-                };
-                let stage_pct = self.map_stage_percent(DownloadStage::Muxing, ratio);
-                self.max_percent = self.max_percent.max(stage_pct.clamp(0.0, 100.0));
-                Some(self.build_update(prev_stage != self.stage))
-            }
-            ParsedLine::Progress {
-                percent,
-                phase_total_bytes,
-                ..
-            } => {
-                let prev_stage = self.stage;
-                if *phase_total_bytes > 0 {
-                    self.phase_total = self.phase_total.max(*phase_total_bytes);
-                }
-                let in_phase = if *percent >= 100.0 && self.phase_total > 0 {
-                    self.phase_total
                 } else {
-                    ((*percent / 100.0) * self.phase_total as f64).round() as u64
+                    (95.0 * self.received() as f64 / self.combined_total as f64).min(95.0)
                 };
-                self.phase_downloaded = self.phase_downloaded.max(in_phase);
-                self.max_received = self
-                    .max_received
-                    .max(self.completed_bytes.saturating_add(self.phase_downloaded));
-                let stage_pct = self.map_stage_percent(self.stage, (*percent / 100.0).clamp(0.0, 1.0));
-                self.max_percent = self.max_percent.max(stage_pct.clamp(0.0, 100.0));
-                Some(self.build_update(prev_stage != self.stage))
+                if first_estimate {
+                    self.percent = self.percent.min(2.0);
+                }
+                if *finished {
+                    self.completed_streams_bytes = self.received();
+                    self.current_stream_bytes = 0;
+                    self.finished_stream.clone_from(stream);
+                    self.between_streams = true;
+                }
             }
-            ParsedLine::PostProcessing => {
-                let prev_stage = self.stage;
+            ParsedLine::PostProcessing | ParsedLine::SfProg(SfProgKind::PostProcess { .. }) => {
                 self.stage = DownloadStage::Muxing;
-                let stage_pct = self.map_stage_percent(DownloadStage::Muxing, 0.0);
-                self.max_percent = self.max_percent.max(stage_pct);
-                Some(self.build_update(prev_stage != self.stage))
+                let finished = matches!(
+                    parsed,
+                    ParsedLine::SfProg(SfProgKind::PostProcess { finished: true })
+                );
+                self.percent = self.percent.max(if finished { 99.0 } else { 95.0 });
             }
-            ParsedLine::Other => None,
+            ParsedLine::Other => return None,
         }
+        Some(())
     }
 }
 
 async fn pick_unique_destination(
-    db: &sqlx::SqlitePool,
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    owner: i64,
     folder: &Path,
     stem: &str,
     ext: &str,
@@ -1580,15 +1402,18 @@ async fn pick_unique_destination(
             format!("{base_stem} ({idx}).{ext}")
         };
         let dest = folder.join(&display_name);
-        if dest.exists() {
-            continue;
+        match std::fs::symlink_metadata(&dest) {
+            Ok(_) => continue,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
         }
         let dest_str = dest.to_str().context("Unsupported output folder path")?;
         let exists_in_db: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM downloads WHERE destination_path=?)",
+            "SELECT EXISTS(SELECT 1 FROM downloads WHERE destination_path=? AND id<>?)",
         )
         .bind(dest_str)
-        .fetch_one(db)
+        .bind(owner)
+        .fetch_one(&mut **tx)
         .await?;
         if !exists_in_db {
             return Ok((display_name, dest));
@@ -1597,109 +1422,77 @@ async fn pick_unique_destination(
     bail!("Could not allocate an unused output filename.")
 }
 
-fn find_staged_output(staging_dir: &Path, expected_stem: &str, ext: &str) -> Result<PathBuf> {
-    let exact = staging_dir.join(format!("{expected_stem}.{ext}"));
-    if exact.is_file() {
-        return Ok(exact);
+// Both paths are on the same volume. Never replace a file created since enqueue.
+#[cfg(windows)]
+fn publish_file(src: &Path, dest: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileW(existing: *const u16, new: *const u16) -> i32;
     }
-    let mut best: Option<(u64, PathBuf)> = None;
-    for entry in std::fs::read_dir(staging_dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if name.ends_with(".part") || name.ends_with(".ytdl") || name.contains(".part-Frag") {
-            continue;
-        }
-        let len = entry.metadata()?.len();
-        if best.as_ref().is_none_or(|(b_len, _)| len > *b_len) {
-            best = Some((len, path));
-        }
+    let wide = |p: &Path| {
+        p.as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect::<Vec<u16>>()
+    };
+    let (src, dest) = (wide(src), wide(dest));
+    if unsafe { MoveFileW(src.as_ptr(), dest.as_ptr()) } == 0 {
+        return Err(std::io::Error::last_os_error());
     }
-    best.map(|(_, p)| p)
-        .ok_or_else(|| anyhow!("yt-dlp completed without creating the output file."))
+    Ok(())
 }
 
-async fn move_completed_file(src: &Path, dest: &Path) -> Result<()> {
-    match tokio::fs::rename(src, dest).await {
-        Ok(()) => Ok(()),
-        Err(_) => {
-            tokio::fs::copy(src, dest).await?;
-            let _ = tokio::fs::remove_file(src).await;
-            Ok(())
+#[cfg(unix)]
+fn publish_file(src: &Path, dest: &Path) -> std::io::Result<()> {
+    // Atomic, exclusive publication. Cleanup unlinks the staging name afterwards.
+    std::fs::hard_link(src, dest)
+}
+
+async fn finish_download(
+    db: &sqlx::SqlitePool,
+    id: i64,
+    staged: &Path,
+    folder: &Path,
+    title: &str,
+    ext: &str,
+    received: i64,
+) -> Result<()> {
+    let metadata = tokio::fs::symlink_metadata(staged)
+        .await
+        .context("The media tool did not produce the selected output format")?;
+    anyhow::ensure!(
+        metadata.is_file() && metadata.len() > 0,
+        "Media conversion produced an empty or invalid file."
+    );
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let now = now_ms();
+    update_youtube_db_sizes(&mut tx, id, received, received, now).await?;
+    loop {
+        let (name, path) = pick_unique_destination(&mut tx, id, folder, title, ext).await?;
+        sqlx::query("UPDATE downloads SET display_name=?,destination_path=?,status='completed',error=NULL,updated_ms=? WHERE id=?")
+            .bind(name).bind(path.to_str().context("Invalid output filename")?).bind(now).bind(id)
+            .execute(&mut *tx).await?;
+        match publish_file(staged, &path) {
+            Ok(()) => break,
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err.into()),
         }
     }
+    tx.commit().await?;
+    Ok(())
 }
 
-fn is_youtube_temp_artifact(file_name: &str, staging_stem: &str, dest_name: &str) -> bool {
-    let is_temp_ext = file_name.ends_with(".part")
-        || file_name.ends_with(".ytdl")
-        || file_name.contains(".part-Frag");
-    if !is_temp_ext {
-        return false;
-    }
-    let stem_prefix = format!("{staging_stem}.");
-    let dest_part = format!("{dest_name}.part");
-    let dest_ytdl = format!("{dest_name}.ytdl");
-    let dest_frag = format!("{dest_name}.part-Frag");
-    file_name.starts_with(&stem_prefix)
-        || file_name == dest_part
-        || file_name == dest_ytdl
-        || file_name.starts_with(&dest_frag)
-}
-
-async fn cleanup_youtube_temp_files(
-    staging_dir: &Path,
-    part_path: &Path,
-    dest_path: &Path,
-    staging_stem: &str,
-) {
+async fn cleanup_youtube_temp_files(staging_dir: &Path) -> std::io::Result<()> {
     for attempt in 0..4 {
-        if staging_dir.exists() {
-            if let Ok(mut entries) = tokio::fs::read_dir(staging_dir).await {
-                while let Ok(Some(entry)) = entries.next_entry().await {
-                    let path = entry.path();
-                    if path.is_dir() {
-                        let _ = tokio::fs::remove_dir_all(&path).await;
-                    } else {
-                        let _ = tokio::fs::remove_file(&path).await;
-                    }
-                }
-            }
-            if tokio::fs::remove_dir_all(staging_dir).await.is_ok() {
-                break;
-            }
-        } else {
-            break;
-        }
-        if attempt < 3 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        match tokio::fs::remove_dir_all(staging_dir).await {
+            Ok(()) => return Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) if attempt == 3 => return Err(err),
+            Err(_) => tokio::time::sleep(Duration::from_millis(75)).await,
         }
     }
-
-    let _ = tokio::fs::remove_file(part_path).await;
-
-    if let (Some(parent), Some(dest_name)) = (
-        dest_path.parent(),
-        dest_path.file_name().and_then(|s| s.to_str()),
-    ) {
-        if let Ok(mut entries) = tokio::fs::read_dir(parent).await {
-            while let Ok(Some(entry)) = entries.next_entry().await {
-                let path = entry.path();
-                if !path.is_file() {
-                    continue;
-                }
-                let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
-                    continue;
-                };
-                if is_youtube_temp_artifact(name, staging_stem, dest_name) {
-                    let _ = tokio::fs::remove_file(&path).await;
-                }
-            }
-        }
-    }
+    unreachable!()
 }
 
 async fn update_youtube_db_sizes(
@@ -1708,52 +1501,55 @@ async fn update_youtube_db_sizes(
     total: i64,
     downloaded: i64,
     now: i64,
-) {
-    let existing: Option<(Option<i64>, Option<i64>)> = sqlx::query_as(
+) -> Result<()> {
+    let (old_total, old_end): (Option<i64>, Option<i64>) = sqlx::query_as(
         "SELECT d.total_bytes, (SELECT MAX(end_byte) FROM chunks WHERE download_id=d.id) FROM downloads d WHERE d.id=?",
-    )
-    .bind(id)
-    .fetch_optional(&mut **tx)
-    .await
-    .ok()
-    .flatten();
-
-    let Some((old_total, old_end)) = existing else {
-        return;
-    };
-    let safe_total = total.max(1);
-    let safe_next = downloaded.clamp(0, safe_total);
-    if old_total.is_none() || old_end.is_some_and(|e| safe_total < e) {
-        let _ = sqlx::query(
-            "UPDATE chunks SET start_byte=0, end_byte=?, next_byte=? WHERE download_id=?",
-        )
-        .bind(safe_total)
-        .bind(safe_next)
-        .bind(id)
-        .execute(&mut **tx)
-        .await;
-        let _ = sqlx::query("UPDATE downloads SET total_bytes=?, updated_ms=? WHERE id=?")
-            .bind(safe_total)
+    ).bind(id).fetch_one(&mut **tx).await?;
+    // Keep unknown totals NULL; the open-ended chunk can still store exact bytes.
+    if total == 0 || downloaded > total {
+        sqlx::query("UPDATE downloads SET total_bytes=NULL,updated_ms=? WHERE id=?")
             .bind(now)
             .bind(id)
             .execute(&mut **tx)
-            .await;
-    } else {
-        let _ = sqlx::query("UPDATE downloads SET total_bytes=?, updated_ms=? WHERE id=?")
-            .bind(safe_total)
-            .bind(now)
+            .await?;
+        sqlx::query("UPDATE chunks SET next_byte=?,end_byte=? WHERE download_id=?")
+            .bind(downloaded)
+            .bind(i64::MAX)
             .bind(id)
             .execute(&mut **tx)
-            .await;
-        let _ = sqlx::query(
-            "UPDATE chunks SET start_byte=0, end_byte=?, next_byte=? WHERE download_id=?",
-        )
-        .bind(safe_total)
-        .bind(safe_next)
-        .bind(id)
-        .execute(&mut **tx)
-        .await;
+            .await?;
+        return Ok(());
     }
+    let safe_total = total;
+    let safe_next = downloaded;
+    if old_total.is_none() || old_end.is_some_and(|e| safe_total < e) {
+        sqlx::query("UPDATE chunks SET start_byte=0, end_byte=?, next_byte=? WHERE download_id=?")
+            .bind(safe_total)
+            .bind(safe_next)
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("UPDATE downloads SET total_bytes=?, updated_ms=? WHERE id=?")
+            .bind(safe_total)
+            .bind(now)
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+    } else {
+        sqlx::query("UPDATE downloads SET total_bytes=?, updated_ms=? WHERE id=?")
+            .bind(safe_total)
+            .bind(now)
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("UPDATE chunks SET start_byte=0, end_byte=?, next_byte=? WHERE download_id=?")
+            .bind(safe_total)
+            .bind(safe_next)
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
 }
 
 async fn sync_youtube_db_progress(
@@ -1761,13 +1557,11 @@ async fn sync_youtube_db_progress(
     id: i64,
     downloaded: i64,
     total: i64,
-) {
-    let mut tx = match db.begin().await {
-        Ok(tx) => tx,
-        Err(_) => return,
-    };
-    update_youtube_db_sizes(&mut tx, id, total, downloaded, now_ms()).await;
-    let _ = tx.commit().await;
+) -> Result<()> {
+    let mut tx = db.begin().await?;
+    update_youtube_db_sizes(&mut tx, id, total, downloaded, now_ms()).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1798,6 +1592,20 @@ pub async fn enqueue_youtube_download(
         return Err("Select MP3, M4A, OPUS, or WAV for audio downloads.".into());
     }
 
+    let selector = request.selector;
+    if let Some(s) = &selector {
+        if s.len() > 160
+            || s.split('+').count() > (if is_video { 2 } else { 1 })
+            || !s.split('+').all(|id| {
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+            })
+        {
+            return Err("Invalid media format. Refresh the video details.".into());
+        }
+    }
     let raw_folder = request.output_dir.trim();
     let folder_input = if raw_folder.is_empty() {
         crate::space::configured_save_dir(&app, &e.db).await
@@ -1820,8 +1628,13 @@ pub async fn enqueue_youtube_download(
         .await
         .map_err(|err| format!("{err:#}"))?;
 
-    let ytdlp = ensure_sidecar(&app, "yt-dlp").await.map_err(|err| err.to_string())?;
-    let ffmpeg = ensure_sidecar(&app, "ffmpeg").await.map_err(|err| err.to_string())?;
+    let (mut preflight_cancel, _preflight) = yt.register(0)?;
+    let ytdlp = ensure_sidecar(&app, "yt-dlp", &mut preflight_cancel)
+        .await
+        .map_err(|err| err.to_string())?;
+    let ffmpeg = ensure_sidecar(&app, "ffmpeg", &mut preflight_cancel)
+        .await
+        .map_err(|err| err.to_string())?;
 
     let stem_title = request
         .title
@@ -1830,28 +1643,35 @@ pub async fn enqueue_youtube_download(
         .filter(|s| !s.is_empty())
         .unwrap_or("YouTube Download");
     let stem_clean = sanitize_filename(stem_title);
-    let (display_name, dest) = pick_unique_destination(&e.db, &folder, &stem_clean, &format)
-        .await
-        .map_err(|err| format!("{err:#}"))?;
-
-    let mut tx = e
-        .db
-        .begin_with("BEGIN IMMEDIATE")
-        .await
-        .map_err(|err| err.to_string())?;
+    let mut tx =
+        e.db.begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|err| err.to_string())?;
     let id: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(id),0)+1 FROM downloads")
         .fetch_one(&mut *tx)
         .await
         .map_err(|err| err.to_string())?;
+    let (display_name, dest) = pick_unique_destination(&mut tx, id, &folder, &stem_clean, &format)
+        .await
+        .map_err(|err| format!("{err:#}"))?;
+    let (mut cancel_rx, done_guard) = yt.register(id)?;
     let nonce: String = sqlx::query_scalar("SELECT lower(hex(randomblob(8)))")
         .fetch_one(&mut *tx)
         .await
         .map_err(|err| err.to_string())?;
-    let part = folder.join(format!("{display_name}.{nonce}.part"));
+    let staging_dir = folder.join(format!(".signalfield-yt-{id}-{nonce}"));
+    let part = staging_dir.join("media.part");
     let total_est = request
-        .estimated_bytes
+        .transfer_bytes
+        .or(if is_video {
+            request.estimated_bytes
+        } else {
+            None
+        })
         .filter(|&n| n > 0)
-        .map(|n| n as i64);
+        .map(i64::try_from)
+        .transpose()
+        .map_err(|_| "Unsupported media size.")?;
     let created = now_ms();
     let category = if is_video { "Videos" } else { "Audio" };
 
@@ -1895,14 +1715,14 @@ pub async fn enqueue_youtube_download(
         .map_err(|err| err.to_string())?;
     tx.commit().await.map_err(|err| err.to_string())?;
 
-    let staging_dir = folder.join(format!(".sf-yt-{nonce}"));
-    if let Err(err) = tokio::fs::create_dir_all(&staging_dir).await {
-        let _ = sqlx::query("UPDATE downloads SET status='failed', error=?, updated_ms=? WHERE id=?")
-            .bind(err.to_string())
-            .bind(now_ms())
-            .bind(id)
-            .execute(&e.db)
-            .await;
+    if let Err(err) = tokio::fs::create_dir(&staging_dir).await {
+        let _ =
+            sqlx::query("UPDATE downloads SET status='failed', error=?, updated_ms=? WHERE id=?")
+                .bind(err.to_string())
+                .bind(now_ms())
+                .bind(id)
+                .execute(&e.db)
+                .await;
         return Err(err.to_string());
     }
 
@@ -1911,7 +1731,6 @@ pub async fn enqueue_youtube_download(
     }
     let _ = app.emit("dashboard-changed", id);
 
-    let (mut cancel_rx, done_guard) = yt.register(id).await;
     let resolution = request.resolution.unwrap_or(1080);
     let engine = e.inner().clone();
     let app_handle = app.clone();
@@ -1922,12 +1741,10 @@ pub async fn enqueue_youtube_download(
     tokio::spawn(async move {
         let _done_guard = done_guard;
         let state = app_handle.state::<YoutubeState>();
-        let template = staging_dir
-            .join(format!("{staging_stem}.%(ext)s"))
-            .to_string_lossy()
-            .into_owned();
+        let template = format!("{staging_stem}.%(ext)s");
 
         let mut cmd = spawn_hidden_command(&ytdlp_bin);
+        cmd.current_dir(&staging_dir);
         apply_js_runtime(&mut cmd);
         cmd.args(build_download_args(
             &url,
@@ -1936,6 +1753,7 @@ pub async fn enqueue_youtube_download(
             resolution,
             &format,
             &template,
+            selector.as_deref(),
         ));
 
         let started = Instant::now();
@@ -1954,7 +1772,7 @@ pub async fn enqueue_youtube_download(
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(err) => {
-                cleanup_youtube_temp_files(&staging_dir, &part, &dest, &staging_stem).await;
+                let _ = cleanup_youtube_temp_files(&staging_dir).await;
                 let msg = if err.kind() == std::io::ErrorKind::NotFound {
                     YouTubeError::EngineMissing("yt-dlp".to_string()).to_string()
                 } else {
@@ -1968,210 +1786,127 @@ pub async fn enqueue_youtube_download(
                 .bind(id)
                 .execute(&engine.db)
                 .await;
-                state.unregister(id).await;
+                drop(_done_guard);
                 let _ = app_handle.emit("dashboard-changed", id);
                 return;
             }
         };
 
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-        let stderr_buf = Arc::new(tokio::sync::Mutex::new(String::new()));
-        let stderr_clone = stderr_buf.clone();
-        let post_processing = Arc::new(AtomicBool::new(false));
-        let post_flag = post_processing.clone();
-
-        let stderr_task = tokio::spawn(async move {
-            if let Some(err_io) = stderr {
-                let mut lines = BufReader::new(err_io).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    let t = line.trim();
-                    if !t.is_empty() {
-                        let mut buf = stderr_clone.lock().await;
-                        if buf.len() + t.len() + 1 <= MAX_STDERR_BYTES {
-                            if !buf.is_empty() {
-                                buf.push('\n');
-                            }
-                            buf.push_str(t);
-                        }
-                    }
-                }
-            }
-        });
-
-        let mut normalizer = ProgressNormalizer::new(
-            is_video,
-            total_est.unwrap_or(0).max(0) as u64,
-        );
-        let mut last_elapsed_ms: u64 = 1;
-        let mut last_db_sync = Instant::now();
-        let mut stdout_lines = stdout.map(|s| BufReader::new(s).lines());
-        let mut heartbeat = tokio::time::interval(Duration::from_millis(250));
+        let mut stdout = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
+        let mut stderr = BufReader::new(child.stderr.take().expect("piped stderr")).lines();
+        let (mut out_open, mut err_open) = (true, true);
+        let mut diagnostic = String::new();
+        let mut progress = ProgressNormalizer::new(is_video, total_est.unwrap_or(0) as u64);
+        let mut heartbeat = tokio::time::interval(Duration::from_millis(300));
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
+        let mut meter = RateMeter {
+            at: started,
+            bytes: 0,
+            smoothed: 0.0,
+        };
+        let mut dirty = false;
         let mut cancelled = false;
-        let mut wait_status = None;
-
-        loop {
-            tokio::select! {
-                res = cancel_rx.changed(), if !cancelled => {
-                    if res.is_err() || *cancel_rx.borrow_and_update() {
+        let result: Result<()> = async {
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = cancel_rx.changed() => {
                         cancelled = true;
                         terminate_and_reap_child(&mut child).await;
                         break;
                     }
-                }
-                line_res = async {
-                    match stdout_lines.as_mut() {
-                        Some(lines) => lines.next_line().await,
-                        None => std::future::pending().await,
+                    status = child.wait(), if !out_open && !err_open => {
+                        if !status?.success() {
+                            return Err(classify_ytdlp_error(&diagnostic).into());
+                        }
+                        let staged = staging_dir.join(format!("{staging_stem}.{format}"));
+                        finish_download(&engine.db, id, &staged, &folder, &stem_clean, &format,
+                            i64::try_from(progress.received())?).await?;
+                        break;
                     }
-                } => {
-                    match line_res {
-                        Ok(Some(line)) => {
+                    _ = heartbeat.tick() => {
+                        let display = meter.sample(Instant::now(), &progress);
+                        state.set_progress(id, display);
+                        if dirty {
+                            sync_youtube_db_progress(&engine.db, id, i64::try_from(progress.received())?,
+                                i64::try_from(progress.combined_total)?).await?;
+                            let _ = app_handle.emit("dashboard-changed", id);
+                            dirty = false;
+                        }
+                        (engine.telemetry_sink)(&Snapshot {
+                            id, protocol: if progress.stage == DownloadStage::Muxing { "ffmpeg mux" } else { "yt-dlp / ffmpeg" },
+                            ips: 1, active: 1, stolen: 0, recycled: 0, depth: 1,
+                            received: progress.received(), elapsed_ms: started.elapsed().as_millis().max(1) as u64,
+                        });
+                    }
+                    line = stdout.next_line(), if out_open => match line? {
+                        Some(line) => dirty |= progress.apply(&parse_ytdlp_progress_line(&line)).is_some(),
+                        None => out_open = false,
+                    },
+                    line = stderr.next_line(), if err_open => match line? {
+                        Some(line) => {
                             let parsed = parse_ytdlp_progress_line(&line);
-                            if let Some(update) = normalizer.apply(&parsed) {
-                                let is_mux = update.stage == DownloadStage::Muxing;
-                                post_flag.store(is_mux, Ordering::Relaxed);
-                                let ms = (started.elapsed().as_millis() as u64).max(last_elapsed_ms + 1);
-                                last_elapsed_ms = ms;
-                                (engine.telemetry_sink)(&Snapshot {
-                                    id,
-                                    protocol: if is_mux { "ffmpeg mux" } else { "yt-dlp / ffmpeg" },
-                                    ips: 1,
-                                    active: 1,
-                                    stolen: 0,
-                                    recycled: 0,
-                                    depth: 1,
-                                    received: update.received_bytes,
-                                    elapsed_ms: ms,
-                                });
-                                if (update.stage_changed || last_db_sync.elapsed() >= Duration::from_millis(450))
-                                    && update.db_total_bytes > 0
-                                {
-                                    last_db_sync = Instant::now();
-                                    sync_youtube_db_progress(
-                                        &engine.db,
-                                        id,
-                                        update.db_downloaded_bytes as i64,
-                                        update.db_total_bytes as i64,
-                                    )
-                                    .await;
-                                    let _ = app_handle.emit("dashboard-changed", id);
+                            if parsed == ParsedLine::Other {
+                                if diagnostic.len() + line.len() >= MAX_STDERR_BYTES {
+                                    diagnostic.clear();
                                 }
+                                diagnostic.extend(line.chars().take(MAX_STDERR_BYTES / 4));
+                                diagnostic.push('\n');
+                            } else {
+                                dirty |= progress.apply(&parsed).is_some();
                             }
                         }
-                        Ok(None) | Err(_) => {
-                            let _ = &stdout_lines;
-                            wait_status = child.wait().await.ok();
-                            break;
-                        }
-                    }
-                }
-                _ = heartbeat.tick() => {
-                    let is_mux = post_flag.load(Ordering::Relaxed);
-                    let ms = (started.elapsed().as_millis() as u64).max(last_elapsed_ms + 1);
-                    last_elapsed_ms = ms;
-                    (engine.telemetry_sink)(&Snapshot {
-                        id,
-                        protocol: if is_mux { "ffmpeg mux" } else { "yt-dlp / ffmpeg" },
-                        ips: 1,
-                        active: 1,
-                        stolen: 0,
-                        recycled: 0,
-                        depth: 1,
-                        received: normalizer.max_received,
-                        elapsed_ms: ms,
-                    });
-                }
-            }
-        }
-
-        if cancelled {
-            let _ = tokio::time::timeout(Duration::from_secs(2), stderr_task).await;
-            cleanup_youtube_temp_files(&staging_dir, &part, &dest, &staging_stem).await;
-            state.unregister(id).await;
-            return;
-        }
-
-        let status = match wait_status {
-            Some(s) => Ok(s),
-            None => child.wait().await,
-        };
-        let _ = tokio::time::timeout(Duration::from_secs(2), stderr_task).await;
-
-        let outcome: Result<i64> = match status {
-            Ok(exit) if exit.success() => {
-                let staged = find_staged_output(&staging_dir, &staging_stem, &format);
-                match staged {
-                    Ok(src_path) => match move_completed_file(&src_path, &dest).await {
-                        Ok(()) => match tokio::fs::metadata(&dest).await {
-                            Ok(meta) => Ok(meta.len() as i64),
-                            Err(err) => Err(anyhow!(err)),
-                        },
-                        Err(err) => Err(err),
+                        None => err_open = false,
                     },
-                    Err(err) => Err(err),
                 }
             }
-            Ok(exit) => {
-                let stderr_text = stderr_buf.lock().await.clone();
-                if stderr_text.trim().is_empty() {
-                    Err(anyhow!(
-                        "yt-dlp exited with code {}",
-                        exit.code().unwrap_or(-1)
-                    ))
-                } else {
-                    Err(anyhow!(classify_ytdlp_error(&stderr_text).to_string()))
-                }
-            }
-            Err(err) => Err(anyhow!("Failed running yt-dlp: {err}")),
-        };
-
-        cleanup_youtube_temp_files(&staging_dir, &part, &dest, &staging_stem).await;
-
-        match outcome {
-            Ok(actual_len) => {
-                let final_received = (actual_len.max(0) as u64).max(normalizer.max_received);
-                let ms = (started.elapsed().as_millis() as u64).max(last_elapsed_ms + 1);
-                (engine.telemetry_sink)(&Snapshot {
-                    id,
-                    protocol: "yt-dlp / ffmpeg",
-                    ips: 1,
-                    active: 0,
-                    stolen: 0,
-                    recycled: 0,
-                    depth: 0,
-                    received: final_received,
-                    elapsed_ms: ms,
-                });
-                let now = now_ms();
-                if let Ok(mut tx) = engine.db.begin().await {
-                    update_youtube_db_sizes(&mut tx, id, actual_len, actual_len, now).await;
-                    let _ = sqlx::query(
-                        "UPDATE downloads SET status='completed', error=NULL, updated_ms=? WHERE id=?",
-                    )
-                    .bind(now)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await;
-                    let _ = tx.commit().await;
-                }
-                engine.completion_ready.notify_one();
-            }
-            Err(err) => {
-                let _ = sqlx::query(
-                    "UPDATE downloads SET status='failed', error=?, updated_ms=? WHERE id=?",
-                )
-                .bind(format!("{err:#}"))
+            Ok(())
+        }.await;
+        if result.is_err() && child.id().is_some() {
+            terminate_and_reap_child(&mut child).await;
+        }
+        let cleanup = cleanup_youtube_temp_files(&staging_dir).await;
+        if let Err(err) = &cleanup {
+            eprintln!("YouTube staging cleanup failed for job {id}: {err}");
+        }
+        (engine.telemetry_sink)(&Snapshot {
+            id,
+            protocol: "yt-dlp / ffmpeg",
+            ips: 1,
+            active: 0,
+            stolen: 0,
+            recycled: 0,
+            depth: 0,
+            received: progress.received(),
+            elapsed_ms: started.elapsed().as_millis().max(1) as u64,
+        });
+        if cancelled {
+            let _ = sync_youtube_db_progress(&engine.db, id, 0, total_est.unwrap_or(0)).await;
+            let _ = sqlx::query("UPDATE downloads SET status='paused',updated_ms=? WHERE id=?")
                 .bind(now_ms())
                 .bind(id)
                 .execute(&engine.db)
                 .await;
-            }
+        } else if let Err(err) = result {
+            let _ = sync_youtube_db_progress(
+                &engine.db,
+                id,
+                progress.received() as i64,
+                progress.combined_total as i64,
+            )
+            .await;
+            let _ =
+                sqlx::query("UPDATE downloads SET status='failed',error=?,updated_ms=? WHERE id=?")
+                    .bind(err.to_string())
+                    .bind(now_ms())
+                    .bind(id)
+                    .execute(&engine.db)
+                    .await;
+        } else {
+            engine.completion_ready.notify_one();
         }
 
-        state.unregister(id).await;
+        drop(_done_guard);
         let _ = app_handle.emit("dashboard-changed", id);
     });
 
@@ -2185,10 +1920,14 @@ mod tests {
 
     #[test]
     fn validates_supported_youtube_urls() {
-        assert!(is_youtube_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assert!(is_youtube_url(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        ));
         assert!(is_youtube_url("https://youtu.be/dQw4w9WgXcQ?si=abc"));
         assert!(is_youtube_url("https://www.youtube.com/shorts/abc123XYZ"));
-        assert!(is_youtube_url("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RD"));
+        assert!(is_youtube_url(
+            "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RD"
+        ));
         assert!(is_youtube_url("https://m.youtube.com/watch?v=dQw4w9WgXcQ"));
 
         assert!(!is_youtube_url("https://www.youtube.com/channel/UC123"));
@@ -2209,14 +1948,14 @@ mod tests {
             1080,
             "mp4",
             "out.%(ext)s",
+            None,
         );
 
         for args in [&probe_args, &download_args] {
             let joined = args.join(" ");
             assert!(
-                args.windows(2)
-                    .any(|w| w[0] == "--extractor-args"
-                        && w[1] == "youtube:player_client=tv,web_embedded,mweb,web"),
+                args.windows(2).any(|w| w[0] == "--extractor-args"
+                    && w[1] == "youtube:player_client=tv,web_embedded,mweb,web"),
                 "missing 2026 player_client chain in {joined}"
             );
             assert!(!joined.contains("android_vr"));
@@ -2347,21 +2086,28 @@ mod tests {
             "uploader": "Creator",
             "duration": 100.0,
             "formats": [
-                {"vcodec": "none", "acodec": "mp4a.40.2", "ext": "m4a", "filesize": 1600000, "abr": 128},
+                {"has_drm": true, "format_id": "protected", "vcodec": "avc1", "acodec": "none", "height": 1080, "ext": "mp4", "filesize": 999999999, "vbr": 9999},
+                {"format_id": "a", "vcodec": "none", "acodec": "mp4a.40.2", "ext": "m4a", "filesize": 1600000, "abr": 128},
                 {"vcodec": "none", "acodec": "opus", "ext": "webm", "filesize": 1400000, "abr": 112},
                 {"vcodec": "avc1", "acodec": "none", "height": 720, "ext": "mp4", "filesize": 12000000},
-                {"vcodec": "avc1", "acodec": "none", "height": 1080, "ext": "mp4", "filesize": 25000000},
+                {"format_id": "v1080", "vcodec": "avc1", "acodec": "none", "height": 1080, "ext": "mp4", "filesize": 25000000},
                 {"vcodec": "vp9", "acodec": "none", "height": 2160, "ext": "webm", "filesize": 90000000}
             ]
         }"#;
         let (probe, _) = parse_ytdlp_json(
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             json,
-            "C:\\Downloads\\SignalField".into(),
+            std::env::temp_dir().to_string_lossy().into_owned(),
         )
         .unwrap();
 
         assert_eq!(probe.title, "Sample 4K Showcase");
+        assert_eq!(
+            probe.video_options[2].mp4_selector.as_deref(),
+            Some("v1080+a")
+        );
+        assert_eq!(probe.audio_options[0].selector.as_deref(), Some("a"));
+        assert_eq!(probe.audio_options[3].transfer_bytes, Some(1_600_000));
         assert_eq!(probe.duration_text, "1:40");
         assert_eq!(probe.video_options.len(), 5);
         assert_eq!(probe.video_options[0].label, "4K (2160p)");
@@ -2377,207 +2123,127 @@ mod tests {
     }
 
     #[test]
-    fn parses_ytdlp_stdout_progress_and_phases() {
-        assert_eq!(
-            parse_ytdlp_progress_line("[download] Destination: sf_media_1.f137.mp4"),
-            ParsedLine::Destination
-        );
-        assert_eq!(
-            parse_ytdlp_progress_line("[download]  42.3% of ~ 100.00MiB at    8.50MiB/s ETA 00:05"),
-            ParsedLine::Progress {
-                percent: 42.3,
-                phase_total_bytes: 100 * 1024 * 1024,
-                speed_bps: Some((8.5 * 1024.0 * 1024.0) as u64),
-            }
-        );
-        assert_eq!(
-            parse_ytdlp_progress_line("[download] 100% of   42.00MiB in 00:00:05 at 8.40MiB/s"),
-            ParsedLine::Progress {
-                percent: 100.0,
-                phase_total_bytes: 42 * 1024 * 1024,
-                speed_bps: Some((8.4 * 1024.0 * 1024.0) as u64),
-            }
-        );
-        assert_eq!(
-            parse_ytdlp_progress_line("[Merger] Merging formats into \"out.mp4\""),
-            ParsedLine::PostProcessing
-        );
-    }
-
-    #[test]
-    fn sf_prog_parses_total_bytes_estimate_fallback_and_avoids_div_zero() {
-        // Fresh normalizer where both total_bytes and total_bytes_estimate are missing/0.
-        let mut unknown = ProgressNormalizer::new(true, 0);
-        let u0 = unknown
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:downloading|600|0|NA|NA|avc1.640028|none",
-            ))
-            .unwrap();
-        assert!(u0.normalized_percent.is_finite());
-        assert!((u0.normalized_percent - 0.0).abs() < 1e-6);
-        assert_eq!(u0.received_bytes, 600);
-
-        // Missing total_bytes (NA), falls back to total_bytes_estimate (1000 bytes).
-        let mut norm = ProgressNormalizer::new(true, 0);
-        let u1 = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:downloading|500|NA|1000.0|250.5|avc1.640028|none",
-            ))
-            .unwrap();
-        assert_eq!(u1.stage, DownloadStage::Video);
-        assert!((u1.normalized_percent - 41.0).abs() < 1e-6);
-        assert_eq!(u1.received_bytes, 500);
-
-        // Subsequent tick missing both total fields retains prior phase_total cleanly without div-zero.
-        let u2 = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:downloading|600|0|NA|NA|avc1.640028|none",
-            ))
-            .unwrap();
-        assert!(u2.normalized_percent.is_finite());
-        assert!((u2.normalized_percent - 49.2).abs() < 1e-6);
-        assert_eq!(u2.received_bytes, 600);
-    }
-
-    #[test]
-    fn normalizes_three_stage_progress_monotonically() {
-        let mut norm = ProgressNormalizer::new(true, 100_000);
-
-        // Stage 1: Video (0-82%)
-        let v_mid = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:downloading|40000|80000|NA|5000|avc1|none",
-            ))
-            .unwrap();
-        assert_eq!(v_mid.stage, DownloadStage::Video);
-        assert!((v_mid.normalized_percent - 41.0).abs() < 1e-6);
-
-        // Estimate jumps upward -> must remain monotonic (stay at 41.0%).
-        let v_regress_guard = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:downloading|45000|NA|120000|5000|avc1|none",
-            ))
-            .unwrap();
-        assert!((v_regress_guard.normalized_percent - 41.0).abs() < 1e-6);
-
-        let v_done = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:finished|80000|80000|NA|NA|avc1|none",
-            ))
-            .unwrap();
-        assert!((v_done.normalized_percent - 82.0).abs() < 1e-6);
-
-        // Stage 2: Audio (82-95%)
-        assert!(norm
-            .apply(&parse_ytdlp_progress_line(
-                "[download] Destination: sf_media_1.f140.m4a"
-            ))
+    fn parses_only_reported_bytes_and_media_postprocessors() {
+        let mut p = ProgressNormalizer::new(false, 0);
+        assert!(p
+            .apply(&parse_ytdlp_progress_line("[download] 82.0% of 1.23GB"))
             .is_none());
-        let a_mid = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:downloading|10000|20000|NA|2000|none|mp4a.40.2",
-            ))
+        p.apply(&parse_ytdlp_progress_line(
+            "SF_PROG:downloading|512 KiB|NA|None|NA|NA",
+        ))
+        .unwrap();
+        assert_eq!(p.received(), 524_288);
+        assert_eq!(p.percent, 0.0);
+        p.apply(&parse_ytdlp_progress_line(
+            "SF_PROG:downloading|NA|1000000|None|NA|None",
+        ))
+        .unwrap();
+        assert_eq!(p.received(), 524_288);
+        assert!(p
+            .apply(&parse_ytdlp_progress_line("SF_POST:started|MetadataParser"))
+            .is_none());
+        p.apply(&parse_ytdlp_progress_line("SF_POST:started|ExtractAudio"))
             .unwrap();
-        assert_eq!(a_mid.stage, DownloadStage::Audio);
-        assert!((a_mid.normalized_percent - 88.5).abs() < 1e-6);
-        assert_eq!(a_mid.received_bytes, 90_000);
-
-        let a_done = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:finished|20000|20000|NA|NA|none|mp4a.40.2",
-            ))
-            .unwrap();
-        assert!((a_done.normalized_percent - 95.0).abs() < 1e-6);
-        assert_eq!(a_done.received_bytes, 100_000);
-
-        // Stage 3: Muxing (95-100%) via SF_POST
-        let m_start = norm
-            .apply(&parse_ytdlp_progress_line("SF_POST:started|avc1|mp4a.40.2"))
-            .unwrap();
-        assert_eq!(m_start.stage, DownloadStage::Muxing);
-        assert!((m_start.normalized_percent - 95.0).abs() < 1e-6);
-
-        let m_proc = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_POST:processing|avc1|mp4a.40.2",
-            ))
-            .unwrap();
-        assert!((m_proc.normalized_percent - 97.5).abs() < 1e-6);
-
-        let m_done = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_POST:finished|avc1|mp4a.40.2",
-            ))
-            .unwrap();
-        assert!((m_done.normalized_percent - 100.0).abs() < 1e-6);
-        assert_eq!(m_done.received_bytes, 100_000);
-        assert_eq!(m_done.db_downloaded_bytes, 100_000);
-        assert_eq!(m_done.db_total_bytes, 100_000);
+        assert_eq!(p.stage, DownloadStage::Muxing);
+        assert_eq!(p.percent, 95.0);
     }
 
     #[test]
-    fn youtube_normalizer_reports_real_bytes_and_never_stalls_at_82_percent() {
-        // Inflated initial probe estimate (e.g. 6.91 GB) must NOT inflate db_total_bytes once real stream reports size.
-        let mut norm = ProgressNormalizer::new(true, 6_910_000_000);
-
-        // Starts at 0% with 0 real bytes.
-        let start = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:downloading|0|NA|10000|0|avc1|mp4a.40.2",
-            ))
+    fn dual_stream_progress_uses_the_combined_size_from_the_first_tick() {
+        let mut p = ProgressNormalizer::new(true, 1_230_000_000);
+        for (line, bytes) in [
+            ("SF_PROG:downloading|0|NA|25000|NA|None|video", 0),
+            (
+                "SF_PROG:downloading|524288|NA|16384|100000|NA|video",
+                524_288,
+            ),
+            (
+                "SF_PROG:downloading|20000000|1180000000|NA|NA|NA|video",
+                20_000_000,
+            ),
+            (
+                "SF_PROG:finished|1180000000|1180000000|NA|NA|NA|video",
+                1_180_000_000,
+            ),
+            (
+                "SF_PROG:finished|1180000000|1180000000|NA|NA|NA|video",
+                1_180_000_000,
+            ),
+            (
+                "SF_PROG:downloading|4500000|50000000|NA|NA|NA|audio",
+                1_184_500_000,
+            ),
+            (
+                "SF_PROG:finished|50000000|50000000|NA|NA|NA|audio",
+                1_230_000_000,
+            ),
+        ] {
+            p.apply(&parse_ytdlp_progress_line(line));
+            assert_eq!(p.received(), bytes);
+            assert_eq!(p.combined_total, 1_230_000_000);
+            assert_eq!(p.percent, 95.0 * bytes as f64 / 1_230_000_000.0);
+        }
+        p.apply(&parse_ytdlp_progress_line("[Merger] Merging streams"))
             .unwrap();
-        assert!((start.normalized_percent - 0.0).abs() < 1e-6);
-        assert_eq!(start.db_downloaded_bytes, 0);
-
-        // Early tiny fragment where downloaded_bytes >= total_bytes_estimate must NOT prematurely lock at 82.0%.
-        let early_frag = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:downloading|12000|NA|10000|5000|avc1|mp4a.40.2",
-            ))
+        assert_eq!(p.percent, 95.0);
+        p.apply(&parse_ytdlp_progress_line("SF_POST:finished|Merger"))
             .unwrap();
-        assert_eq!(early_frag.stage, DownloadStage::Video);
-        assert!(early_frag.normalized_percent < 82.0, "early estimate pinned to {}", early_frag.normalized_percent);
-        assert_eq!(early_frag.db_downloaded_bytes, 12_000);
-        // Must NOT back-calculate 0.82 * 6.91 GB!
-        assert!(early_frag.db_total_bytes < 1_000_000);
+        assert_eq!(p.percent, 99.0); // Publication and the completed DB state own 100%.
+        assert_eq!(p.received(), 1_230_000_000);
+    }
 
-        // Real video stream completes at 80 MB.
-        let v_done = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:finished|80000000|80000000|NA|NA|avc1|mp4a.40.2",
-            ))
-            .unwrap();
-        assert!((v_done.normalized_percent - 82.0).abs() < 1e-6);
-        assert_eq!(v_done.db_downloaded_bytes, 80_000_000);
-        assert_eq!(v_done.db_total_bytes, 80_000_000);
+    #[test]
+    fn eta_uses_remaining_real_bytes_and_disappears_during_merge() {
+        let now = Instant::now();
+        let mut meter = RateMeter {
+            at: now,
+            bytes: 0,
+            smoothed: 0.0,
+        };
+        let mut p = ProgressNormalizer::new(true, 1_000_000);
+        p.apply(&parse_ytdlp_progress_line(
+            "SF_PROG:downloading|250000|1000000|None|NA|1",
+        ));
+        let tick = meter.sample(now + Duration::from_secs(1), &p);
+        assert_eq!(tick.eta_secs, Some(3));
+        p.apply(&parse_ytdlp_progress_line("SF_POST:started|Merger"));
+        assert_eq!(
+            meter.sample(now + Duration::from_secs(2), &p).eta_secs,
+            None
+        );
+    }
 
-        // Stream 2 (Audio) starts even when yt-dlp still reports combined info.vcodec="avc1" and no Destination line.
-        let a_mid = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:downloading|5000000|10000000|NA|2000000|avc1|mp4a.40.2",
-            ))
-            .unwrap();
-        assert_eq!(a_mid.stage, DownloadStage::Audio);
-        assert!((a_mid.normalized_percent - 88.5).abs() < 1e-6);
-        assert_eq!(a_mid.db_downloaded_bytes, 85_000_000);
-        assert_eq!(a_mid.db_total_bytes, 90_000_000);
+    #[tokio::test]
+    async fn shutdown_cancels_downloads_and_probes_and_waits_for_cleanup() {
+        let state = Arc::new(YoutubeState::default());
+        let (mut download, download_guard) = state.register(17).unwrap();
+        let (mut probe, probe_guard) = state.register(0).unwrap();
+        let shutting_down = state.clone();
+        let shutdown = tokio::spawn(async move { shutting_down.shutdown().await });
+        download.changed().await.unwrap();
+        probe.changed().await.unwrap();
+        drop(probe_guard);
+        assert!(state.register(18).is_err());
+        assert!(!shutdown.is_finished());
+        drop(download_guard);
+        shutdown.await.unwrap();
+    }
 
-        let a_done = norm
-            .apply(&parse_ytdlp_progress_line(
-                "SF_PROG:finished|10000000|10000000|NA|NA|avc1|mp4a.40.2",
-            ))
-            .unwrap();
-        assert!((a_done.normalized_percent - 95.0).abs() < 1e-6);
-        assert_eq!(a_done.db_downloaded_bytes, 90_000_000);
-        assert_eq!(a_done.db_total_bytes, 90_000_000);
-
-        // Stage 3: Muxing finishes at 100%.
-        let m_done = norm
-            .apply(&parse_ytdlp_progress_line("SF_POST:finished|avc1|mp4a.40.2"))
-            .unwrap();
-        assert_eq!(m_done.stage, DownloadStage::Muxing);
-        assert!((m_done.normalized_percent - 100.0).abs() < 1e-6);
-        assert_eq!(m_done.db_downloaded_bytes, 90_000_000);
+    #[test]
+    fn cleans_playlist_urls_and_reports_network_failures() {
+        assert_eq!(
+            normalize_youtube_url("https://youtu.be/abc123?list=mix&t=9").unwrap(),
+            "https://www.youtube.com/watch?v=abc123"
+        );
+        assert!(!is_youtube_url("https://youtube.com/shorts/a/b"));
+        assert!(
+            classify_ytdlp_error("Traceback: TimeoutError: read timed out")
+                .to_string()
+                .contains("network")
+        );
+        assert!(classify_ytdlp_error("No space left on device")
+            .to_string()
+            .contains("drive is full"));
     }
 
     #[tokio::test]
@@ -2586,7 +2252,6 @@ mod tests {
         let staging_dir = root.join(".sf-yt-deadbeef");
         tokio::fs::create_dir_all(&staging_dir).await.unwrap();
 
-        let dest = root.join("Sample Video.mp4");
         let part = root.join("Sample Video.mp4.deadbeef.part");
         let staging_part = staging_dir.join("sf_media_1.f137.mp4.part");
         let staging_ytdl = staging_dir.join("sf_media_1.f137.mp4.ytdl");
@@ -2609,13 +2274,13 @@ mod tests {
             tokio::fs::write(f, b"temp").await.unwrap();
         }
 
-        cleanup_youtube_temp_files(&staging_dir, &part, &dest, "sf_media_1").await;
+        cleanup_youtube_temp_files(&staging_dir).await.unwrap();
 
         assert!(!staging_dir.exists());
-        assert!(!part.exists());
-        assert!(!folder_part.exists());
-        assert!(!folder_ytdl.exists());
-        assert!(!folder_frag.exists());
+        assert!(part.exists());
+        assert!(folder_part.exists());
+        assert!(folder_ytdl.exists());
+        assert!(folder_frag.exists());
         assert!(other_job_part.exists());
         assert!(unrelated.exists());
 
@@ -2625,15 +2290,12 @@ mod tests {
     #[tokio::test]
     async fn canceling_youtube_job_terminates_process_tree_and_cleans_temp_files() {
         #[cfg(windows)]
-        assert_eq!(
-            build_taskkill_args(4242),
-            ["/F", "/T", "/PID", "4242"]
-        );
+        assert_eq!(build_taskkill_args(4242), ["/F", "/T", "/PID", "4242"]);
 
         let root = std::env::temp_dir().join(format!("sf_cancel_job_test_{}", now_ms()));
         let staging_dir = root.join(".sf-yt-cafebabe");
         tokio::fs::create_dir_all(&staging_dir).await.unwrap();
-        let dest = root.join("Cancel Video.mp4");
+
         let part = root.join("Cancel Video.mp4.cafebabe.part");
         let temp_part = staging_dir.join("sf_media_99.f137.mp4.part");
         let temp_ytdl = staging_dir.join("sf_media_99.f137.mp4.ytdl");
@@ -2642,7 +2304,7 @@ mod tests {
         tokio::fs::write(&temp_ytdl, b"ytdl").await.unwrap();
 
         let state = Arc::new(YoutubeState::default());
-        let (mut cancel_rx, done_guard) = state.register(99).await;
+        let (mut cancel_rx, done_guard) = state.register(99).unwrap();
 
         #[cfg(windows)]
         let mut cmd = {
@@ -2661,21 +2323,19 @@ mod tests {
         assert!(child.id().is_some());
 
         let staging_clone = staging_dir.clone();
-        let part_clone = part.clone();
-        let dest_clone = dest.clone();
+
         let worker = tokio::spawn(async move {
             let _done_guard = done_guard;
             let _ = cancel_rx.changed().await;
             terminate_and_reap_child(&mut child).await;
             assert!(child.try_wait().unwrap().is_some());
-            cleanup_youtube_temp_files(&staging_clone, &part_clone, &dest_clone, "sf_media_99")
-                .await;
+            cleanup_youtube_temp_files(&staging_clone).await.unwrap();
         });
 
         assert!(state.cancel(99).await);
         worker.await.unwrap();
         assert!(!staging_dir.exists());
-        assert!(!part.exists());
+        assert!(part.exists());
         assert!(!state.cancel(99).await);
 
         let _ = tokio::fs::remove_dir_all(&root).await;
@@ -2702,9 +2362,15 @@ mod tests {
             .unwrap();
 
         // NULL -> 100_000 -> grow to 150_000 -> shrink to 90_000 (smaller than estimate!)
-        sync_youtube_db_progress(&pool, 1, 41_000, 100_000).await;
-        sync_youtube_db_progress(&pool, 1, 120_000, 150_000).await;
-        sync_youtube_db_progress(&pool, 1, 90_000, 90_000).await;
+        sync_youtube_db_progress(&pool, 1, 41_000, 100_000)
+            .await
+            .unwrap();
+        sync_youtube_db_progress(&pool, 1, 120_000, 150_000)
+            .await
+            .unwrap();
+        sync_youtube_db_progress(&pool, 1, 90_000, 90_000)
+            .await
+            .unwrap();
 
         let (total, next_byte, end_byte): (i64, i64, i64) = sqlx::query_as(
             "SELECT d.total_bytes, c.next_byte, c.end_byte FROM downloads d JOIN chunks c ON c.download_id=d.id WHERE d.id=1",
@@ -2714,6 +2380,25 @@ mod tests {
         .unwrap();
         assert_eq!((total, next_byte, end_byte), (90_000, 90_000, 90_000));
 
+        // An existing final file, including one that appeared mid-download, is never replaced.
+        tokio::fs::write(&dest, b"existing").await.unwrap();
+        let staged = root.join("muxed.mp4");
+        tokio::fs::write(&staged, b"muxed output").await.unwrap();
+        finish_download(&pool, 1, &staged, &root, "Test", "mp4", 90_000)
+            .await
+            .unwrap();
+        let (status, name, bytes): (String, String, i64) = sqlx::query_as(
+            "SELECT status,display_name,next_byte FROM downloads JOIN chunks ON downloads.id=chunks.download_id WHERE downloads.id=1"
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(
+            (status.as_str(), name.as_str(), bytes),
+            ("completed", "Test (1).mp4", 90_000)
+        );
+        assert_eq!(tokio::fs::read(&dest).await.unwrap(), b"existing");
+        assert_eq!(
+            tokio::fs::read(root.join(name)).await.unwrap(),
+            b"muxed output"
+        );
         pool.close().await;
         let _ = std::fs::remove_dir_all(&root);
     }

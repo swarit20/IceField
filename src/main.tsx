@@ -159,7 +159,9 @@ function Card({
           j.total_bytes !== null ? pct.toFixed(1) + "%" : null,
           `${fmt(j.downloaded)} / ${fmt(j.total_bytes)}`,
           speed(rate, d.speedUnit),
-          j.total_bytes !== null ? eta(j, rate) + " left" : null,
+          j.youtube_progress?.muxing ? "Finalizing"
+            : j.youtube_progress && j.youtube_progress.eta_secs === null ? null
+            : j.total_bytes !== null ? eta(j, rate) + " left" : null,
         ]
           .filter(Boolean)
           .join("  •  ")

@@ -311,104 +311,101 @@
   line-height: 1.3;
   color: var(--muted);
 }
-.dashboard-window .build-version-anchor {
-  position: relative;
-  flex: none;
-  align-self: flex-end;
-  margin: 0 20px 9px 0;
-  z-index: 20;
-}
-.dashboard-window .build-version {
+.dashboard-window .build-version-wrap {
   position: relative;
   z-index: 25;
   flex: none;
   align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin: 0 20px 9px 0;
+}
+.dashboard-window .build-version-reload {
+  display: inline-grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 74%, var(--soft));
+  color: var(--muted);
+  box-shadow: var(--specular);
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease,
+    background 160ms ease,
+    transform 160ms ease;
+}
+.dashboard-window .build-version-reload:hover:not([aria-disabled="true"]),
+.dashboard-window .build-version-reload:focus-visible {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--cyan) 48%, var(--line));
+  background: color-mix(in srgb, var(--panel) 88%, var(--lg-rim-hi));
+}
+.dashboard-window .build-version-reload:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+.dashboard-window .build-version-reload.is-spinning svg {
+  animation: sf-reload-spin 650ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes sf-reload-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.dashboard-window .build-version-status {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 78%, var(--soft));
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 550;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-window .build-version-status:empty {
+  display: none;
+}
+.dashboard-window .build-version {
   color: var(--muted);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  text-decoration: none;
-  cursor: pointer;
-  transition: color 150ms ease, text-shadow 150ms ease;
-}
-.dashboard-window .build-version:hover,
-.dashboard-window .build-version:focus-visible {
-  color: var(--text);
-  text-shadow: 0 0 8px rgba(255, 255, 255, 0.72);
-}
-.dashboard-window .build-version:focus-visible {
-  outline: 2px solid var(--cyan);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.dashboard-window .build-version-anchor .build-version.is-about {
-  margin: 0;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background: transparent;
-  cursor: pointer;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
-}
-.dashboard-window .build-version-anchor .build-version.is-about:hover,
-.dashboard-window .build-version-anchor .build-version.is-about[aria-expanded="true"] {
-  background: rgba(242, 250, 255, 0.78);
-  border-color: rgba(130, 184, 206, 0.5);
-  color: var(--text);
-}
-.dashboard-window .version-popover {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 7px);
-  width: 210px;
-  padding: 9px 11px;
-  border-radius: 14px;
-  border: 1px solid rgba(138, 192, 214, 0.72);
-  background: linear-gradient(155deg, #fcffff 0%, #ecf7fb 62%, #e4f3f5 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 10px 24px rgba(17, 56, 76, 0.16);
-  color: var(--text);
-}
-.dashboard-window .version-popover-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-.dashboard-window .version-popover-head strong {
-  font-size: 12px;
-  font-weight: 700;
-  color: #10394e;
-}
-.dashboard-window .version-popover-pill {
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 700;
-  color: #165e39;
-  background: linear-gradient(180deg, #effef4, #cef4db);
-  border: 1px solid rgba(72, 164, 110, 0.45);
-  box-shadow: inset 0 1px 0 #fff;
-}
-.dashboard-window .version-popover-copy {
-  margin: 0;
-  font-size: 10.5px;
-  line-height: 1.4;
-  color: var(--muted);
 }
 .dashboard-window .build-version.is-update {
-  color: #6b0f1a;
-  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--surface);
+  color: var(--update-badge-text);
+  font-weight: 650;
   cursor: pointer;
+  transition: filter 150ms ease, transform 150ms ease;
 }
-.dashboard-window .build-version.is-update:hover:not(:disabled),
+.dashboard-window .build-version.is-update:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
 .dashboard-window .build-version.is-update:focus-visible {
-  color: #4c0519;
-  text-shadow: 0 0 8px rgba(255, 241, 242, 0.88);
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-window .build-version-reload.is-spinning svg {
+    animation: none;
+  }
+  .dashboard-window .build-version.is-update:hover {
+    transform: none;
+  }
 }
 .dashboard-window .devtools .pills button.is-sim-update {
   color: #991b1b;
@@ -880,6 +877,7 @@ dialog.intake-panel {
   width: min(568px, calc(100vw - 24px));
   max-height: calc(100dvh - 22px);
   overflow: hidden;
+  overflow-x: clip;
   padding: 0;
   color: var(--text);
 }
@@ -891,7 +889,10 @@ dialog.intake-panel {
 
 .yt-modal-shell {
   display: grid;
+  min-width: 0;
   max-height: calc(100dvh - 22px);
+  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .yt-modal-head .yt-head-copy {
@@ -915,7 +916,10 @@ dialog.intake-panel {
 }
 
 .yt-content {
+  min-width: 0;
   max-height: calc(100dvh - 138px);
+  overflow-x: hidden;
+  overflow-x: clip;
   overflow-y: auto;
   scrollbar-width: thin;
   gap: 12px;
@@ -1089,11 +1093,13 @@ dialog.intake-panel {
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  overflow-x: clip;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
   width: 100%;
-  padding: 4px;
+  box-sizing: border-box;
+  padding: 4px 6px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--soft);
@@ -1104,8 +1110,8 @@ dialog.intake-panel {
   position: absolute;
   top: 4px;
   bottom: 4px;
-  left: 4px;
-  width: calc(50% - 7px);
+  left: 6px;
+  width: calc(50% - 9px);
   border-radius: 999px;
   z-index: 0;
   pointer-events: none;
@@ -1234,6 +1240,7 @@ dialog.intake-panel {
 .yt-section {
   display: grid;
   gap: 7px;
+  min-width: 0;
 }
 
 .yt-section-head {
@@ -1257,9 +1264,14 @@ dialog.intake-panel {
 }
 
 .yt-pill-grid {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 8px;
+  padding: 3px 6px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .yt-audio-grid,

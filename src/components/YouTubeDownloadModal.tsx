@@ -221,6 +221,9 @@ export function YouTubeDownloadModal({
         format: chosenFormat,
         outputDir: cleanDir,
         title: probe.title,
+        selector: (mediaType === "audio" ? selectedAudioOption?.selector
+          : videoFormat === "mp4" ? selectedVideoOption?.mp4Selector : selectedVideoOption?.webmSelector) ?? undefined,
+        transferBytes: (mediaType === "audio" ? selectedAudioOption?.transferBytes : estimatedBytes) ?? undefined,
         estimatedBytes: estimatedBytes ?? undefined,
       });
       onQueued?.(id);

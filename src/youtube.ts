@@ -4,6 +4,8 @@ import { desktop } from "./platform";
 export type YouTubeVideoOption = {
   height: number;
   label: string;
+  mp4Selector?: string | null;
+  webmSelector?: string | null;
   mp4Bytes: number | null;
   webmBytes: number | null;
 };
@@ -12,6 +14,8 @@ export type YouTubeAudioOption = {
   format: "mp3" | "m4a" | "opus" | "wav";
   label: string;
   quality: string;
+  selector?: string | null;
+  transferBytes?: number | null;
   estimatedBytes: number | null;
 };
 
@@ -35,6 +39,8 @@ export type YouTubeDownloadRequest = {
   outputDir: string;
   title?: string;
   estimatedBytes?: number;
+  transferBytes?: number;
+  selector?: string;
 };
 
 const YOUTUBE_HOSTS = new Set([

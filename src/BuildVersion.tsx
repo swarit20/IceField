@@ -1,121 +1,157 @@
-import { useEffect, useState } from "react";
-import { getVersion } from "@tauri-apps/api/app";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { RefreshCw } from "lucide-react";
 import packageJson from "../package.json";
 import { LATEST_RELEASE_URL } from "./constants";
 import { desktop } from "./platform";
 
-type UpdateState = "up_to_date" | "available" | "required";
-type UpdateStatus = { state: UpdateState; version: string | null };
-
-export type GithubUpdateStatus = {
+type Release = {
+  current_version: string;
+  latest_version: string | null;
   update_available: boolean;
-  latest_version: string;
   release_url: string;
+  error: string | null;
 };
-
-type BuildVersionProps = {
-  simulateUpdate?: boolean;
-  simulatedUpdate?: GithubUpdateStatus | null;
-};
-
+type Feedback = { text: string; detail?: string };
+type Preview = "up_to_date" | "available" | "required";
 declare global {
   interface Window {
-    __previewUpdateState?: (state: UpdateState | null) => void;
+    __previewUpdateState?: (state: Preview | null) => void;
   }
 }
 
-export function BuildVersion({ simulateUpdate = false, simulatedUpdate = null }: BuildVersionProps) {
-  const [version, setVersion] = useState<string>(packageJson.version);
-  const [status, setStatus] = useState<UpdateStatus>({ state: "up_to_date", version: null });
-  const [githubUpdate, setGithubUpdate] = useState<GithubUpdateStatus | null>(null);
-  const [preview, setPreview] = useState<UpdateState | null>(null);
-  useEffect(() => {
-    const showPreview = (state: UpdateState | null) => {
-      if (state === null || state === "up_to_date" || state === "available" || state === "required") {
-        setPreview(state);
-      }
-    };
-    window.__previewUpdateState = showPreview;
-    let alive = true;
-    let receivedManifest = false;
-    const runGithubCheck = (force = false) => {
-      if (!desktop) {
-        console.info("[SignalField Update] Browser preview mode (version=" + packageJson.version + ")");
-        return;
-      }
-      void invoke<GithubUpdateStatus>("check_github_update", { force })
-        .then(value => {
-          console.info("[SignalField Update]", value);
-          if (alive && value) setGithubUpdate(value);
-        })
-        .catch(err => {
-          console.warn("[SignalField Update] Check failed:", err);
-        });
-    };
-    const onManualCheck = () => runGithubCheck(true);
-    window.addEventListener("signalfield:check-updates", onManualCheck);
+export function BuildVersion() {
+  const [version, setVersion] = useState<string | null>(desktop ? null : packageJson.version);
+  const [update, setUpdate] = useState<Release | null>(null);
+  const [simulateUpdate, setSimulateUpdate] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const runCheck = useRef<() => void>(() => {});
+  const announce = useRef<(message: Feedback) => void>(() => {});
 
-    const registration = desktop ? listen<UpdateStatus>("update-status", ({ payload }) => {
-      receivedManifest = true;
-      if (alive) {
-        setStatus(payload);
+  useEffect(() => {
+    let mounted = true;
+    let inFlight: Promise<Release> | null = null;
+    let manualPending = false;
+    let feedbackTimer: number | undefined;
+    let spinTimer: number | undefined;
+    const turnMs = 650;
+
+    announce.current = message => {
+      if (!mounted) return;
+      window.clearTimeout(feedbackTimer);
+      setFeedback(message);
+      feedbackTimer = window.setTimeout(() => setFeedback(null), 2500);
+    };
+
+    const check = async (manual: boolean) => {
+      if (manualPending || (!manual && inFlight)) return;
+      const started = performance.now();
+      let outcome: Feedback | undefined;
+      if (manual) {
+        manualPending = true;
+        window.clearTimeout(feedbackTimer);
+        setChecking(true);
+        setFeedback({ text: "Checking…" });
       }
-    }) : undefined;
-    const githubRegistration = desktop ? listen<GithubUpdateStatus>("github-update-status", ({ payload }) => {
-      console.info("[SignalField Update] Event:", payload);
-      if (alive) {
-        setGithubUpdate(payload);
+      try {
+        if (desktop) {
+          inFlight ??= invoke<Release>("check_github_update").finally(() => { inFlight = null; });
+          const result = await inFlight;
+          if (!mounted) return;
+          setVersion(result.current_version);
+          if (result.error) outcome = { text: "Offline", detail: result.error };
+          else {
+            setUpdate(result.update_available ? result : null);
+            if (!result.update_available) outcome = { text: "Up to date" };
+          }
+        } else {
+          outcome = { text: "Offline", detail: "Release checks are available in the desktop app." };
+        }
+      } catch (error) {
+        outcome = { text: "Offline", detail: String(error) };
+      } finally {
+        if (manual && mounted) {
+          const elapsed = performance.now() - started;
+          // End on a full turn so the arrow returns to its resting position.
+          spinTimer = window.setTimeout(() => {
+            manualPending = false;
+            setChecking(false);
+            if (outcome) announce.current(outcome);
+            else setFeedback(null);
+          }, Math.max(1, Math.ceil(elapsed / turnMs)) * turnMs - elapsed);
+        }
       }
-    }) : undefined;
+    };
+
+    const manualCheck = () => { void check(true); };
+    runCheck.current = manualCheck;
+    window.addEventListener("signalfield:check-updates", manualCheck);
+    const preview = (state: Preview | null) => setSimulateUpdate(state === "available" || state === "required");
+    window.__previewUpdateState = preview;
+
     if (desktop) {
-      void getVersion().then(value => { if (alive) setVersion(value); }).catch(() => {});
-      void registration?.then(() => invoke<UpdateStatus>("update_status")).then(value => {
-        if (alive && !receivedManifest && value) setStatus(value);
+      void invoke<string>("installed_version").then(current => {
+        if (mounted) setVersion(current);
       }).catch(() => {});
-      runGithubCheck(false);
     }
+    const startup = desktop ? window.setTimeout(() => { void check(false); }, 2000) : undefined;
+    const interval = desktop ? window.setInterval(() => { void check(false); }, 6 * 60 * 60 * 1000) : undefined;
     return () => {
-      alive = false;
-      window.removeEventListener("signalfield:check-updates", onManualCheck);
-      if (window.__previewUpdateState === showPreview) delete window.__previewUpdateState;
-      void registration?.then(stop => stop()).catch(() => {});
-      void githubRegistration?.then(stop => stop()).catch(() => {});
+      mounted = false;
+      window.clearTimeout(startup);
+      window.clearInterval(interval);
+      window.clearTimeout(feedbackTimer);
+      window.clearTimeout(spinTimer);
+      window.removeEventListener("signalfield:check-updates", manualCheck);
+      if (window.__previewUpdateState === preview) delete window.__previewUpdateState;
     };
   }, []);
 
-  const simulatedActive = simulatedUpdate?.update_available
-    ? simulatedUpdate
-    : simulateUpdate
-      ? { update_available: true, latest_version: "1.1.0", release_url: LATEST_RELEASE_URL }
-      : null;
-  const previewActive = preview && preview !== "up_to_date"
-    ? { update_available: true, latest_version: "1.1.0", release_url: LATEST_RELEASE_URL }
-    : null;
-  const githubActive = githubUpdate?.update_available ? githubUpdate : null;
-  const manifestActive = status.state !== "up_to_date" && status.version
-    ? { update_available: true, latest_version: status.version, release_url: LATEST_RELEASE_URL }
-    : null;
-  const isUpdateAvailable = Boolean(githubActive || manifestActive || previewActive);
-  const showCrimsonUpdate = isUpdateAvailable || Boolean(simulatedActive);
-  const activeUpdate = simulatedActive ?? previewActive ?? githubActive ?? manifestActive;
-  const releaseUrl = activeUpdate?.release_url || LATEST_RELEASE_URL;
-  const latestVersion = activeUpdate?.latest_version || version;
+  const previewVersion = version?.replace(/^(\d+\.\d+\.)(\d+).*$/, (_, prefix, patch) =>
+    prefix + (Number(patch) + 1),
+  );
+  const latest = update?.latest_version ?? (simulateUpdate ? previewVersion : null);
+  const tag = latest && (/^[vV]/.test(latest) ? latest : `v${latest}`);
+
+  function openRelease() {
+    const url = update?.release_url || LATEST_RELEASE_URL;
+    if (desktop) {
+      void invoke("open_release_url", { url }).catch(error => {
+        announce.current({ text: "Could not open release", detail: String(error) });
+      });
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }
 
   return (
-    <a className={`build-version sf-version${showCrimsonUpdate ? " is-update" : ""}`}
-      href={releaseUrl} target="_blank" rel="noopener noreferrer"
-      onClick={event => {
-        if (!desktop) return;
-        event.preventDefault();
-        event.stopPropagation();
-        void invoke("open_challenge_page", { url: releaseUrl }).catch(() => {
-          window.open(releaseUrl, "_blank", "noopener,noreferrer");
-        });
-      }}
-      title={showCrimsonUpdate ? `Update available (v${latestVersion}) — View latest release on GitHub` : "View latest release on GitHub"}>
-      {showCrimsonUpdate ? `Update Available • v${latestVersion}` : `SignalField v${version}`}
-    </a>
+    <div className="build-version-wrap">
+      <span className="build-version-status" title={feedback?.detail} role="status">
+        {feedback?.text}
+      </span>
+      <button
+        type="button"
+        className={`build-version-reload${checking ? " is-spinning" : ""}`}
+        aria-label="Check for SignalField updates"
+        aria-disabled={checking}
+        title={feedback?.detail ?? "Check for SignalField updates"}
+        onClick={() => runCheck.current()}
+      >
+        <RefreshCw size={12} strokeWidth={2.2} aria-hidden="true" />
+      </button>
+      {tag ? (
+        <button
+          type="button"
+          className="build-version is-update"
+          onClick={openRelease}
+          title={`Open SignalField ${tag} release page`}
+        >
+          Update Available • {tag}
+        </button>
+      ) : (
+        <span className="build-version">{version ? `SignalField v${version}` : "SignalField"}</span>
+      )}
+    </div>
   );
 }
