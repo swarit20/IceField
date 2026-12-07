@@ -456,7 +456,7 @@ impl Engine {
             }
         }
     }
-    pub(super) async fn pace(&self, n: usize, stop: &AtomicBool) {
+    pub(crate) async fn pace(&self, n: usize, stop: &AtomicBool) {
         let rate = self.speed.load(Ordering::SeqCst);
         if rate == 0 {
             return;

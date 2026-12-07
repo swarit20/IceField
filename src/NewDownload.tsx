@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "framer-motion";
-import { isYouTubeUrl } from "./youtube";
+import {
+  isYouTubeUrl,
+  probeMediaUrl,
+  shouldBypassMediaProbe,
+  type YouTubeProbe,
+} from "./youtube";
 import {
   ArrowDownToLine,
   Check,
@@ -111,7 +116,7 @@ export function NewDownload({
   d: Desk;
   initial?: string;
   native?: boolean;
-  onYouTube?: (url: string) => void;
+  onYouTube?: (url: string, probe?: YouTubeProbe) => void;
   close: () => void;
 }) {
   const [url, setUrl] = useState(initial),
@@ -204,6 +209,24 @@ export function NewDownload({
         parsed.password
       )
         throw Error("Enter an HTTP or HTTPS file URL.");
+      if (native && desktop && !fromBrowser && !shouldBypassMediaProbe(link)) {
+        try {
+          const outcome = await probeMediaUrl(link);
+          if (serial !== generation.current) return;
+          if (outcome.kind === "media") {
+            if (onYouTube) {
+              onYouTube(outcome.probe.url, outcome.probe);
+              close();
+              return;
+            }
+            await emitTo("main", "yt-open", JSON.stringify(outcome.probe));
+            close();
+            return;
+          }
+        } catch {
+          // Non-YouTube probe errors fall back seamlessly to standard HTTP link inspection.
+        }
+      }
       const sample = d.data.items.find((j) => j.source_url === link);
       const meta: Info = native
         ? await invoke("inspect_link", { url: link })

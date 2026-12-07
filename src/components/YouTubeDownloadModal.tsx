@@ -16,8 +16,11 @@ import { JellyGlassButton } from "./JellyGlassButton";
 import { desktop } from "../platform";
 import { fmt } from "../useDesk";
 import {
+  displaySiteLabel,
   enqueueYouTubeDownload,
   isYouTubeMusicUrl,
+  isYouTubeUrl,
+  probeMediaUrl,
   probeYouTubeMedia,
   type YouTubeProbe,
 } from "../youtube";
@@ -28,7 +31,9 @@ type AudioFormat = "mp3" | "m4a" | "opus" | "wav";
 export type YouTubeDownloadModalProps = {
   url: string;
   sampleData?: YouTubeProbe | null;
+  preloadedProbe?: YouTubeProbe | null;
   onClose: () => void;
+  onFallbackToHttp?: (url: string) => Promise<void> | void;
   onQueued?: (downloadId: number) => void;
   onSimulateEnqueue?: (request: {
     url: string;
@@ -43,14 +48,17 @@ export type YouTubeDownloadModalProps = {
 export function YouTubeDownloadModal({
   url,
   sampleData = null,
+  preloadedProbe = null,
   onClose,
+  onFallbackToHttp,
   onQueued,
   onSimulateEnqueue,
 }: YouTubeDownloadModalProps) {
+  const initialProbe = sampleData ?? preloadedProbe;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const requestIdRef = useRef(0);
-  const [probe, setProbe] = useState<YouTubeProbe | null>(sampleData);
-  const [probing, setProbing] = useState(!sampleData);
+  const [probe, setProbe] = useState<YouTubeProbe | null>(initialProbe);
+  const [probing, setProbing] = useState(!initialProbe);
   const [probeError, setProbeError] = useState("");
   const [mediaType, setMediaType] = useState<"video" | "audio">(
     isYouTubeMusicUrl(url) ? "audio" : "video",
@@ -59,7 +67,7 @@ export function YouTubeDownloadModal({
   const [videoFormat, setVideoFormat] = useState<VideoFormat>("mp4");
   const [audioFormat, setAudioFormat] = useState<AudioFormat>("mp3");
   const [outputDir, setOutputDir] = useState(
-    sampleData?.defaultOutputDir ?? "",
+    initialProbe?.defaultOutputDir ?? "",
   );
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -107,7 +115,19 @@ export function YouTubeDownloadModal({
     setProbeError("");
     setSubmitError("");
     try {
-      const data = await probeYouTubeMedia(targetUrl);
+      let data: YouTubeProbe;
+      if (isYouTubeUrl(targetUrl)) {
+        data = await probeYouTubeMedia(targetUrl);
+      } else {
+        const outcome = await probeMediaUrl(targetUrl);
+        if (seq !== requestIdRef.current) return;
+        if (outcome.kind === "fallback") {
+          onClose();
+          await onFallbackToHttp?.(outcome.url);
+          return;
+        }
+        data = outcome.probe;
+      }
       if (seq !== requestIdRef.current) return;
       setProbe(data);
       setOutputDir(data.defaultOutputDir);
@@ -129,12 +149,13 @@ export function YouTubeDownloadModal({
       dialog.showModal();
     }
     setMediaType(isYouTubeMusicUrl(url) ? "audio" : "video");
-    if (sampleData) {
-      setProbe(sampleData);
-      setOutputDir(sampleData.defaultOutputDir);
+    const seeded = sampleData ?? preloadedProbe;
+    if (seeded) {
+      setProbe(seeded);
+      setOutputDir(seeded.defaultOutputDir);
       const preferred =
-        sampleData.videoOptions.find((v) => v.height === 1080) ??
-        sampleData.videoOptions[0];
+        seeded.videoOptions.find((v) => v.height === 1080) ??
+        seeded.videoOptions[0];
       if (preferred) setResolution(preferred.height);
       setProbing(false);
       setProbeError("");
@@ -145,7 +166,7 @@ export function YouTubeDownloadModal({
     return () => {
       requestIdRef.current++;
     };
-  }, [url, sampleData]);
+  }, [url, sampleData, preloadedProbe]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -234,6 +255,15 @@ export function YouTubeDownloadModal({
     }
   }
 
+  const isYoutubeSite = probe
+    ? probe.isYoutube
+    : (initialProbe?.isYoutube ?? isYouTubeUrl(url));
+  const resolvedSiteName =
+    probe?.siteName || (isYoutubeSite ? "YouTube" : displaySiteLabel(url));
+  const modalTitle = isYoutubeSite
+    ? "YouTube Media Download"
+    : `${resolvedSiteName} Media Download`;
+
   return (
     <dialog
       ref={dialogRef}
@@ -252,17 +282,17 @@ export function YouTubeDownloadModal({
       <div className="yt-modal-shell">
         <header className="intake-head yt-modal-head">
           <span className="intake-mark" aria-hidden="true">
-            <Youtube size={17} />
+            {isYoutubeSite ? <Youtube size={17} /> : <Film size={17} />}
           </span>
           <div className="yt-head-copy">
-            <h2 id="yt-modal-title">YouTube Media Download</h2>
+            <h2 id="yt-modal-title">{modalTitle}</h2>
             <p title={url}>{url}</p>
           </div>
           {sampleData && <span className="resume-chip">Simulation</span>}
           <button
             type="button"
             className="iconbutton"
-            aria-label="Close YouTube downloader"
+            aria-label={`Close ${resolvedSiteName} downloader`}
             disabled={submitting}
             onClick={onClose}
           >
@@ -296,7 +326,7 @@ export function YouTubeDownloadModal({
                 <span className="yt-shimmer" />
               </div>
               <p className="yt-probing-caption">
-                Inspecting YouTube formats &amp; bitrates with yt-dlp…
+                Inspecting {resolvedSiteName} formats &amp; bitrates with yt-dlp…
               </p>
             </motion.section>
           ) : probeError ? (
@@ -311,7 +341,7 @@ export function YouTubeDownloadModal({
               <div className="errline yt-error-banner">
                 <AlertCircle size={17} />
                 <div>
-                  <strong>Could not inspect YouTube media</strong>
+                  <strong>Could not inspect {resolvedSiteName} media</strong>
                   <p>{probeError}</p>
                 </div>
               </div>

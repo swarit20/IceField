@@ -51,7 +51,7 @@ pub enum ByteRange {
     Span(i64, i64),
     From(i64),
 }
-fn same_site_redirect(original: &Url, next: &Url) -> bool {
+pub(crate) fn same_site_redirect(original: &Url, next: &Url) -> bool {
     if original.origin() == next.origin() {
         return true;
     }

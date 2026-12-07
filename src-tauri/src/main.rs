@@ -11,6 +11,7 @@ mod packages;
 mod resolvers;
 mod resolver_forms;
 mod host_limits;
+mod media_accel;
 mod queue_power;
 mod space;
 mod storage;
@@ -370,6 +371,7 @@ fn main() {
             net_probe::run_speed_test,
             net_probe::cancel_speed_test,
             youtube::probe_youtube_media,
+            youtube::probe_media_url,
             youtube::enqueue_youtube_download
         ])
         .build(tauri::generate_context!())

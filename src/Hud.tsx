@@ -263,7 +263,13 @@ function HudTransferCard({
         </span>
         <span>
           {j.status === "active"
-            ? `${eta(j, jobRate)} left`
+            ? j.youtube_progress?.muxing
+              ? "Finalizing"
+              : j.youtube_progress?.retrying
+                ? "Switching engine…"
+                : j.youtube_progress && j.youtube_progress.eta_secs === null
+                  ? "Estimating…"
+                  : `${eta(j, jobRate)} left`
             : labels[j.status]}
         </span>
       </div>

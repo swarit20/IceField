@@ -14,6 +14,7 @@ import {
   ChevronDown,
   CircleAlert,
   Clock3,
+  Film,
   FlaskConical,
   FolderOpen,
   Gauge,
@@ -37,7 +38,6 @@ import {
   Square,
   Trash2,
   X,
-  Youtube,
 } from "lucide-react";
 import { afterPaint, desktop, windowAction } from "./platform";
 import {
@@ -82,6 +82,7 @@ import {
   extractSingleHttpUrl,
   extractYouTubeUrlFromText,
   isYouTubeUrl,
+  shouldBypassMediaProbe,
   SIMULATION_YOUTUBE_SAMPLE,
   type YouTubeProbe,
 } from "./youtube";
@@ -159,7 +160,8 @@ function Card({
           j.total_bytes !== null ? pct.toFixed(1) + "%" : null,
           `${fmt(j.downloaded)} / ${fmt(j.total_bytes)}`,
           speed(rate, d.speedUnit),
-          j.youtube_progress?.muxing ? "Finalizing"
+          j.youtube_progress?.retrying ? "Switching engine…"
+            : j.youtube_progress?.muxing ? "Finalizing"
             : j.youtube_progress && j.youtube_progress.eta_secs === null ? null
             : j.total_bytes !== null ? eta(j, rate) + " left" : null,
         ]
@@ -214,7 +216,7 @@ function Card({
             <strong title={j.display_name}>{j.display_name}</strong>
             <small>
               <Globe2 size={10} />
-              <span>{safeHost(j.source_url)}</span>
+              <span>{j.site_domain || safeHost(j.source_url)}</span>
             </small>
           </div>
         </div>
@@ -491,6 +493,7 @@ function App() {
         ? SIMULATION_YOUTUBE_SAMPLE.url
         : null,
     ),
+    [mediaPreload, setMediaPreload] = useState<YouTubeProbe | null>(null),
     [dragUrlOverlay, setDragUrlOverlay] = useState(false),
     [expanded, expand] = useState<number | null>(null),
     [narrow, menu] = useState(false),
@@ -588,10 +591,33 @@ function App() {
     let alive = true;
     const stopYtListen = desktop
       ? listen<string>("yt-open", ({ payload }) => {
-          if (alive && isYouTubeUrl(payload)) {
+          if (!alive) return;
+          const raw = (payload || "").trim();
+          if (raw.startsWith("{")) {
+            try {
+              const probe = JSON.parse(raw) as YouTubeProbe;
+              if (probe && typeof probe.url === "string" && probe.url.trim()) {
+                setPopup(null);
+                setYoutubeSample(null);
+                setMediaPreload(probe);
+                setYoutubeUrl(probe.url.trim());
+                return;
+              }
+            } catch {
+              // Fall through to plain URL handling
+            }
+          }
+          const candidate = isYouTubeUrl(raw)
+            ? raw
+            : extractSingleHttpUrl(raw);
+          if (
+            candidate &&
+            (isYouTubeUrl(candidate) || !shouldBypassMediaProbe(candidate))
+          ) {
             setPopup(null);
             setYoutubeSample(null);
-            setYoutubeUrl(payload.trim());
+            setMediaPreload(null);
+            setYoutubeUrl(candidate);
           }
         })
       : undefined;
@@ -658,6 +684,7 @@ function App() {
         event.preventDefault();
         setPopup(null);
         setYoutubeSample(null);
+        setMediaPreload(null);
         setYoutubeUrl(yt);
         return;
       }
@@ -665,6 +692,13 @@ function App() {
         extractSingleHttpUrl(uriList) || extractSingleHttpUrl(plain);
       if (otherUrl) {
         event.preventDefault();
+        if (!shouldBypassMediaProbe(otherUrl)) {
+          setPopup(null);
+          setYoutubeSample(null);
+          setMediaPreload(null);
+          setYoutubeUrl(otherUrl);
+          return;
+        }
         if (desktop && !d.demo) {
           void d.run(() => invoke("open_intake", { url: otherUrl }));
         } else {
@@ -854,7 +888,7 @@ function App() {
     .filter(
       (j) =>
         count(filter, j) &&
-        (j.display_name + " " + safeHost(j.source_url))
+        (j.display_name + " " + (j.site_domain || "") + " " + safeHost(j.source_url))
           .toLowerCase()
           .includes(query.toLowerCase()),
     );
@@ -1243,9 +1277,16 @@ function App() {
                     onSubmit={(e) => {
                       e.preventDefault();
                       const trimmed = url.trim();
-                      if (isYouTubeUrl(trimmed)) {
+                      const singleUrl = extractSingleHttpUrl(trimmed);
+                      if (
+                        !isBatchPaste(trimmed) &&
+                        (isYouTubeUrl(trimmed) ||
+                          (singleUrl && !shouldBypassMediaProbe(singleUrl)))
+                      ) {
+                        setPopup(null);
                         setYoutubeSample(null);
-                        setYoutubeUrl(trimmed);
+                        setMediaPreload(null);
+                        setYoutubeUrl(singleUrl ?? trimmed);
                         paste("");
                         return;
                       }
@@ -1458,9 +1499,10 @@ function App() {
               <NewDownload
                 d={d}
                 initial={url}
-                onYouTube={(yt) => {
+                onYouTube={(yt, probe) => {
                   setPopup(null);
                   setYoutubeSample(null);
+                  setMediaPreload(probe ?? null);
                   setYoutubeUrl(yt);
                 }}
                 close={() => {
@@ -1472,9 +1514,24 @@ function App() {
               <YouTubeDownloadModal
                 url={youtubeUrl}
                 sampleData={youtubeSample}
+                preloadedProbe={mediaPreload}
                 onClose={() => {
                   setYoutubeUrl(null);
                   setYoutubeSample(null);
+                  setMediaPreload(null);
+                }}
+                onFallbackToHttp={async (fallbackUrl) => {
+                  setYoutubeUrl(null);
+                  setYoutubeSample(null);
+                  setMediaPreload(null);
+                  if (desktop && !d.demo) {
+                    await d.run(() =>
+                      invoke("open_intake", { url: fallbackUrl }),
+                    );
+                  } else {
+                    paste(fallbackUrl);
+                    setPopup("add");
+                  }
                 }}
                 onSimulateEnqueue={async (req) => {
                   if (!d.demo) d.preview(true);
@@ -1496,9 +1553,9 @@ function App() {
               <div className="yt-drop-overlay" aria-live="polite">
                 <div className="intake-panel glass lg-refract-bar yt-drop-card">
                   <span className="intake-mark yt-drop-mark" aria-hidden="true">
-                    <Youtube size={26} />
+                    <Film size={26} />
                   </span>
-                  <strong>Drop YouTube or Download Link</strong>
+                  <strong>Drop Media or Download Link</strong>
                   <small>Release to choose resolution &amp; format</small>
                 </div>
               </div>

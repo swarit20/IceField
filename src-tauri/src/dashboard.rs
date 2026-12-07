@@ -39,6 +39,8 @@ pub struct Item {
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
     youtube_progress: Option<crate::youtube::QueueProgress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    site_domain: Option<String>,
     display_name: String,
     category: Option<String>,
     status: String,

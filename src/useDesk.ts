@@ -29,13 +29,14 @@ export type Options = {
 export type Job = {
   id: number;
   queue_hidden?: boolean;
+  site_domain?: string | null;
   display_name: string;
   category?: string | null;
   source_url: string;
   destination_path: string;
   status: State;
   downloaded: number;
-  youtube_progress?: { percent: number; eta_secs: number | null; muxing: boolean };
+  youtube_progress?: { percent: number; eta_secs: number | null; muxing: boolean; retrying?: boolean };
   total_bytes: number | null;
   charged_bytes: number;
   interrupted_bytes?: number;
@@ -205,7 +206,9 @@ export function percent(j: Job) {
   if (j.youtube_progress) return j.youtube_progress.percent;
   if (!j.total_bytes) return 0;
   const ratio = Math.min(1, j.downloaded / j.total_bytes);
-  if (j.source_url.includes("youtu") && isYouTubeUrl(j.source_url)) return 95 * ratio;
+  if (j.site_domain || (j.source_url.includes("youtu") && isYouTubeUrl(j.source_url))) {
+    return 95 * ratio;
+  }
   return Math.min(100, (100 * j.downloaded) / j.total_bytes);
 }
 export function eta(j: Job, n: number) {

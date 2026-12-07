@@ -27,9 +27,16 @@ export type YouTubeProbe = {
   durationText: string;
   thumbnailDataUrl: string | null;
   defaultOutputDir: string;
+  isYoutube: boolean;
+  siteName: string;
+  siteDomain: string;
   videoOptions: YouTubeVideoOption[];
   audioOptions: YouTubeAudioOption[];
 };
+
+export type MediaProbeOutcome =
+  | { kind: "media"; probe: YouTubeProbe }
+  | { kind: "fallback"; url: string };
 
 export type YouTubeDownloadRequest = {
   url: string;
@@ -80,6 +87,9 @@ export const SIMULATION_YOUTUBE_SAMPLE: YouTubeProbe = {
   durationText: "10:35",
   thumbnailDataUrl: `data:image/svg+xml;charset=utf-8,${SAMPLE_THUMB_SVG}`,
   defaultOutputDir: "Downloads/SignalField",
+  isYoutube: true,
+  siteName: "YouTube",
+  siteDomain: "www.youtube.com",
   videoOptions: [
     { height: 2160, label: "4K (2160p)", mp4Bytes: 742_000_000, webmBytes: 668_000_000 },
     { height: 1440, label: "1440p", mp4Bytes: 384_000_000, webmBytes: 332_000_000 },
@@ -162,6 +172,68 @@ export function extractSingleHttpUrl(raw: string): string | null {
   return null;
 }
 
+const DIRECT_FILE_EXTENSIONS = [
+  ".exe",
+  ".msi",
+  ".zip",
+  ".rar",
+  ".7z",
+  ".tar",
+  ".gz",
+  ".iso",
+  ".apk",
+  ".dmg",
+  ".pkg",
+  ".deb",
+  ".rpm",
+  ".pdf",
+  ".bin",
+];
+
+const LANDING_HOST_DOMAINS = [
+  "fuckingfast.co",
+  "fuckingfast.net",
+  "datanodes.to",
+  "filekeeper.net",
+  "pixeldrain.com",
+  "gofile.io",
+  "dropbox.com",
+  "dropboxusercontent.com",
+  "mediafire.com",
+];
+
+export function shouldBypassMediaProbe(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || /\s/.test(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    if (!["http:", "https:"].includes(parsed.protocol)) return true;
+    if (parsed.username || parsed.password) return true;
+    if (isYouTubeUrl(trimmed)) return false;
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+    if (
+      LANDING_HOST_DOMAINS.some(
+        (domain) => host === domain || host.endsWith(`.${domain}`),
+      )
+    ) {
+      return true;
+    }
+    const lowerPath = parsed.pathname.toLowerCase();
+    return DIRECT_FILE_EXTENSIONS.some((ext) => lowerPath.endsWith(ext));
+  } catch {
+    return true;
+  }
+}
+
+export function displaySiteLabel(rawUrl: string): string {
+  try {
+    const host = new URL(rawUrl.trim()).hostname.toLowerCase().replace(/\.+$/, "");
+    return host.replace(/^www\./, "") || "Website";
+  } catch {
+    return "Website";
+  }
+}
+
 export async function probeYouTubeMedia(url: string): Promise<YouTubeProbe> {
   if (desktop) {
     return invoke<YouTubeProbe>("probe_youtube_media", { url });
@@ -170,6 +242,22 @@ export async function probeYouTubeMedia(url: string): Promise<YouTubeProbe> {
     ...SIMULATION_YOUTUBE_SAMPLE,
     url,
   };
+}
+
+export async function probeMediaUrl(url: string): Promise<MediaProbeOutcome> {
+  if (desktop) {
+    return invoke<MediaProbeOutcome>("probe_media_url", { url });
+  }
+  if (isYouTubeUrl(url)) {
+    return {
+      kind: "media",
+      probe: {
+        ...SIMULATION_YOUTUBE_SAMPLE,
+        url,
+      },
+    };
+  }
+  return { kind: "fallback", url };
 }
 
 export async function enqueueYouTubeDownload(request: YouTubeDownloadRequest): Promise<number> {

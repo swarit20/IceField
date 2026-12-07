@@ -7,7 +7,7 @@ pub mod telemetry;
 #[cfg(test)]
 mod tests;
 mod transfer;
-mod transport;
+pub(crate) mod transport;
 pub mod refresh;
 pub(crate) mod session_store;
 
@@ -48,7 +48,7 @@ pub struct Engine {
     live: Arc<Mutex<HashMap<i64, Arc<AtomicBool>>>>,
     sessions: Arc<Mutex<HashMap<i64, Session>>>,
     received: Arc<AtomicU64>,
-    speed: Arc<AtomicU64>,
+    pub(crate) speed: Arc<AtomicU64>,
     pace_epoch: tokio::time::Instant,
     next_permit_us: Arc<AtomicU64>,
     pub bypass: Arc<AtomicBool>,
@@ -170,6 +170,9 @@ impl Engine {
             bypass: Default::default(),
             notice: Arc::new(notice),
         })
+    }
+    pub(crate) fn http_client(&self) -> transport::Transport {
+        self.client.clone()
     }
     pub async fn list(&self) -> Result<Vec<Entry>> {
         Ok(sqlx::query_as("SELECT d.id,display_name,status,total_bytes,COALESCE(SUM(next_byte-start_byte),0) AS downloaded,connections,error,budget_bytes,accepts_ranges FROM downloads d LEFT JOIN chunks c ON c.download_id=d.id GROUP BY d.id ORDER BY d.id DESC").fetch_all(&self.db).await?)

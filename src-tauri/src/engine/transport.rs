@@ -167,6 +167,12 @@ impl Transport {
             .is_ok_and(|uri| self.matcher.intercept(&uri).is_some())
     }
     pub async fn edges(&self, url: &Url) -> Vec<SocketAddr> {
+        self.edges_filtered(url, false).await
+    }
+    pub async fn edges_v4(&self, url: &Url) -> Vec<SocketAddr> {
+        self.edges_filtered(url, true).await
+    }
+    async fn edges_filtered(&self, url: &Url, ipv4_only: bool) -> Vec<SocketAddr> {
         let Some(host) = url.host_str() else {
             return vec![];
         };
@@ -181,7 +187,9 @@ impl Transport {
         else {
             return vec![];
         };
-        let mut addresses = addrs.collect::<Vec<_>>();
+        let mut addresses = addrs
+            .filter(|addr| !ipv4_only || addr.is_ipv4())
+            .collect::<Vec<_>>();
         addresses.sort_unstable();
         addresses.dedup();
         if addresses.len() <= 1 {

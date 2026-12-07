@@ -115,7 +115,10 @@ export function BuildVersion() {
   const tag = latest && (/^[vV]/.test(latest) ? latest : `v${latest}`);
 
   function openRelease() {
-    const url = update?.release_url || LATEST_RELEASE_URL;
+    const url =
+      update?.update_available && update.release_url
+        ? update.release_url
+        : LATEST_RELEASE_URL;
     if (desktop) {
       void invoke("open_release_url", { url }).catch(error => {
         announce.current({ text: "Could not open release", detail: String(error) });
@@ -150,7 +153,14 @@ export function BuildVersion() {
           Update Available • {tag}
         </button>
       ) : (
-        <span className="build-version">{version ? `SignalField v${version}` : "SignalField"}</span>
+        <button
+          type="button"
+          className="build-version"
+          onClick={openRelease}
+          title="Open latest release on GitHub"
+        >
+          {version ? `SignalField v${version}` : "SignalField"}
+        </button>
       )}
     </div>
   );
