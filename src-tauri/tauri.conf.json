@@ -1,6 +1,6 @@
 {
   "productName": "SignalField",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "identifier": "com.signalfield.app",
   "build": {
     "beforeDevCommand": "npm run dev",
