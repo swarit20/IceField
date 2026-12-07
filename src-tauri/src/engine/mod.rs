@@ -91,7 +91,8 @@ pub fn valid_name(s: &str) -> bool {
         .trim_end()
         .to_ascii_uppercase();
     !s.is_empty()
-        && s.len() <= 180
+        && s.chars().count() <= 240
+        && s.len() <= 255
         && !s.ends_with(['.', ' '])
         && !s.starts_with('.')
         && !s
@@ -487,97 +488,140 @@ impl Engine {
         Ok(())
     }
     pub async fn start(&self, id: i64) -> Result<()> {
-        let mut live = self.live.lock().await;
-        if live.contains_key(&id) {
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let mut live = self.live.lock().await;
+            if live.contains_key(&id) {
+                return Ok(());
+            }
+            live.insert(id, stop.clone());
+        }
+        let setup: Result<(Task, std::fs::File)> = async {
+            #[allow(clippy::type_complexity)]
+            let (
+                url,
+                etag,
+                modified,
+                length,
+                ranged,
+                open_ended,
+                threads,
+                part,
+                dest,
+                status,
+                replace_stamp,
+                mismatch,
+                written,
+                adaptive,
+                package_part,
+            ): (
+                String,
+                Option<String>,
+                Option<String>,
+                Option<i64>,
+                bool,
+                bool,
+                i64,
+                String,
+                String,
+                String,
+                Option<String>,
+                bool,
+                i64,
+                bool,
+                bool,
+            ) = sqlx::query_as(
+                "SELECT d.source_url,d.etag,d.last_modified,d.total_bytes,d.accepts_ranges,d.open_ended,d.connections,d.part_path,d.destination_path,d.status,d.replace_stamp,COALESCE(d.error LIKE 'Integrity mismatch.%',0),COALESCE((SELECT SUM(next_byte-start_byte) FROM chunks WHERE download_id=d.id),0),d.auto_connections,EXISTS(SELECT 1 FROM package_parts WHERE download_id=d.id) FROM downloads d WHERE d.id=?",
+            )
+            .bind(id)
+            .fetch_one(&self.db)
+            .await?;
+            ensure!(
+                !matches!(status.as_str(), "completed" | "deleted_threat"),
+                "This transfer has finished"
+            );
+            let part = PathBuf::from(part);
+            let dest = PathBuf::from(dest);
+            ensure!(
+                disk::stamp(&dest)? == replace_stamp,
+                "Destination changed. Review the existing file before replacing it."
+            );
+            let f = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&part)
+                .context("Partial file is missing or unavailable")?;
+            if let Some(n) = length {
+                ensure!(
+                    f.metadata()?.len() == n as u64,
+                    "Partial file length changed"
+                )
+            }
+            if let Some(length) = length {
+                let written = if ranged && !mismatch { written } else { 0 };
+                let needed = disk::additional_bytes(length as u64, written.max(0) as u64, &f);
+                crate::space::check(dest.parent().context("Missing save folder")?, Some(needed))
+                    .await?;
+            }
+            let cached_session = self.sessions.lock().await.get(&id).cloned();
+            let session = match cached_session {
+                Some(s) => s,
+                None => session_store::load(&self.db, id).await?,
+            };
+            let t = Task {
+                package_part,
+                adaptive,
+                stats: Arc::new(telemetry::Metrics::new(threads as usize)),
+                id,
+                url: http::parse_url(&url)?,
+                session,
+                length,
+                ranged,
+                open_ended,
+                validator: etag.filter(|v| !v.starts_with("W/")).or(modified),
+                threads,
+                replace_stamp,
+                part,
+                dest,
+            };
+            if stop.load(Ordering::SeqCst) {
+                return Ok((t, f));
+            }
+            {
+                let _gate = self.gate.lock().await;
+                if !ranged || mismatch {
+                    sqlx::query("UPDATE chunks SET next_byte=start_byte WHERE download_id=?")
+                        .bind(id)
+                        .execute(&self.db)
+                        .await?;
+                    if length.is_none() {
+                        f.set_len(0)?
+                    }
+                    sqlx::query("UPDATE downloads SET status='active',error=NULL WHERE id=?")
+                        .bind(id)
+                        .execute(&self.db)
+                        .await?;
+                } else {
+                    sqlx::query("UPDATE downloads SET status='active',error=NULL WHERE id=?")
+                        .bind(id)
+                        .execute(&self.checkpoints)
+                        .await?;
+                }
+            }
+            Ok((t, f))
+        }
+        .await;
+        let (t, f) = match setup {
+            Ok(pair) => pair,
+            Err(err) => {
+                self.live.lock().await.remove(&id);
+                return Err(err);
+            }
+        };
+        if stop.load(Ordering::SeqCst) {
+            self.live.lock().await.remove(&id);
             return Ok(());
         }
-        #[allow(clippy::type_complexity)]
-        let (url,etag,modified,length,ranged,open_ended,threads,part,dest,status):(String,Option<String>,Option<String>,Option<i64>,bool,bool,i64,String,String,String)=sqlx::query_as("SELECT source_url,etag,last_modified,total_bytes,accepts_ranges,open_ended,connections,part_path,destination_path,status FROM downloads WHERE id=?").bind(id).fetch_one(&self.db).await?;
-        ensure!(
-            !matches!(status.as_str(), "completed" | "deleted_threat"),
-            "This transfer has finished"
-        );
-        let part = PathBuf::from(part);
-        let dest = PathBuf::from(dest);
-        let replace_stamp: Option<String> =
-            sqlx::query_scalar("SELECT replace_stamp FROM downloads WHERE id=?")
-                .bind(id)
-                .fetch_one(&self.db)
-                .await?;
-        ensure!(
-            disk::stamp(&dest)? == replace_stamp,
-            "Destination changed. Review the existing file before replacing it."
-        );
-        let f = std::fs::OpenOptions::new()
-            .write(true)
-            .open(&part)
-            .context("Partial file is missing or unavailable")?;
-        if let Some(n) = length {
-            ensure!(
-                f.metadata()?.len() == n as u64,
-                "Partial file length changed"
-            )
-        }
-        let mismatch: bool = sqlx::query_scalar(
-            "SELECT COALESCE(error LIKE 'Integrity mismatch.%',0) FROM downloads WHERE id=?",
-        )
-        .bind(id)
-        .fetch_one(&self.db)
-        .await?;
-        if let Some(length) = length {
-            let written: i64 = if ranged && !mismatch {
-                sqlx::query_scalar("SELECT COALESCE(SUM(next_byte-start_byte),0) FROM chunks WHERE download_id=?")
-                    .bind(id).fetch_one(&self.db).await?
-            } else {
-                0
-            };
-            let needed = disk::additional_bytes(length as u64, written.max(0) as u64, &f);
-            crate::space::check(dest.parent().context("Missing save folder")?, Some(needed)).await?;
-        }
-        if !ranged || mismatch {
-            sqlx::query("UPDATE chunks SET next_byte=start_byte WHERE download_id=?")
-                .bind(id)
-                .execute(&self.db)
-                .await?;
-            if length.is_none() {
-                f.set_len(0)?
-            }
-        }
-        let stats = Arc::new(telemetry::Metrics::new(threads as usize));
-        let adaptive = sqlx::query_scalar("SELECT auto_connections FROM downloads WHERE id=?")
-            .bind(id)
-            .fetch_one(&self.db)
-            .await?;
-        let cached_session=self.sessions.lock().await.get(&id).cloned();
-        let session=match cached_session {Some(s)=>s,None=>session_store::load(&self.db,id).await?};
-        let t = Task {
-            package_part: sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM package_parts WHERE download_id=?)",
-            )
-            .bind(id)
-            .fetch_one(&self.db)
-            .await?,
-            adaptive,
-            stats: stats.clone(),
-            id,
-            url: http::parse_url(&url)?,
-            session,
-            length,
-            ranged,
-            open_ended,
-            validator: etag.filter(|v| !v.starts_with("W/")).or(modified),
-            threads,
-            replace_stamp,
-            part,
-            dest,
-        };
-        sqlx::query("UPDATE downloads SET status='active',error=NULL WHERE id=?")
-            .bind(id)
-            .execute(&self.db)
-            .await?;
-        let stop = Arc::new(AtomicBool::new(false));
         self.queue_power.lock().unwrap().started();
-        live.insert(id, stop.clone());
         let e = self.clone();
         tokio::spawn(async move {
             let result = e.run(t, Arc::new(f), stop).await;
@@ -585,22 +629,36 @@ impl Engine {
                 Ok(s) => (s, None),
                 Err(e) => ("failed", Some(format!("{e:#}"))),
             };
-            if let Err(e) =
-                sqlx::query("UPDATE downloads SET status=?,error=?,updated_ms=? WHERE id=?")
-                    .bind(status)
-                    .bind(error)
-                    .bind(now())
-                    .bind(id)
-                    .execute(&e.db)
-                    .await
-            {
-                eprintln!("Could not persist final transfer state: {e}")
-            }
-            if status=="completed" {
-                e.sessions.lock().await.remove(&id);
-                if let Ok(Some(key))=sqlx::query_scalar::<_,Option<String>>("DELETE FROM refreshed_sources WHERE download_id=? RETURNING credential").bind(id).fetch_optional(&e.db).await {
-                    session_store::forget(key).await;
+            let removed_credential = {
+                let _gate = e.gate.lock().await;
+                if let Err(err) =
+                    sqlx::query("UPDATE downloads SET status=?,error=?,updated_ms=? WHERE id=?")
+                        .bind(status)
+                        .bind(error)
+                        .bind(now())
+                        .bind(id)
+                        .execute(&e.db)
+                        .await
+                {
+                    eprintln!("Could not persist final transfer state: {err}")
                 }
+                if status == "completed" {
+                    sqlx::query_scalar::<_, Option<String>>(
+                        "DELETE FROM refreshed_sources WHERE download_id=? RETURNING credential",
+                    )
+                    .bind(id)
+                    .fetch_optional(&e.db)
+                    .await
+                    .ok()
+                    .flatten()
+                    .flatten()
+                } else {
+                    None
+                }
+            };
+            if status == "completed" {
+                e.sessions.lock().await.remove(&id);
+                session_store::forget(removed_credential).await;
             }
             {
                 let mut live=e.live.lock().await;

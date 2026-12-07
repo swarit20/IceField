@@ -135,7 +135,6 @@ export function QueuePages({
           {displayed.map((item, i) => (
             <motion.div
               key={ids[i]}
-              layout="position"
               initial={{ opacity: 0, y: -10, scale: 0.985 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.975 }}

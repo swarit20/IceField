@@ -1087,3 +1087,209 @@
     transform: none;
   }
 }
+
+/* Simulation Toggle Pill & Interactive 3D Mesh Lab (100% --* CSS Theme Tokens) */
+.desk .head-right .sim-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font: 600 11.5px var(--sans, Inter, system-ui, sans-serif);
+  color: var(--label);
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  background: color-mix(in srgb, var(--surface) 82%, var(--soft));
+  box-shadow: var(--specular);
+}
+
+.desk .head-right .sim-toggle-pill.is-active {
+  color: var(--ice);
+  border-color: color-mix(in srgb, var(--cyan) 54%, var(--line));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 92%, var(--lg-rim-hi)) 0%,
+    color-mix(in srgb, var(--panel) 84%, var(--lg-rim-caustic)) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim-hi),
+    0 0 12px color-mix(in srgb, var(--cyan) 22%, transparent);
+}
+
+.mesh-lab {
+  margin-bottom: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, var(--surface));
+  box-shadow: var(--specular);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.desk button.mesh-lab-head,
+button.mesh-lab-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  text-align: left;
+}
+
+.desk button.mesh-lab-head:hover:not(:disabled) {
+  transform: none;
+  background: color-mix(in srgb, var(--soft) 80%, transparent);
+}
+
+.mesh-lab-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ice);
+  font-size: 12px;
+  flex: none;
+}
+
+.mesh-lab-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 11px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.mesh-lab-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mesh-lab-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.mesh-lab-body {
+  display: grid;
+  gap: 12px;
+  padding: 2px 14px 13px;
+  border-top: 1px solid var(--line);
+}
+
+.mesh-lab-block {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.mesh-lab-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--label);
+}
+
+.mesh-lab-row-head code,
+.mesh-lab-slider code {
+  font: 600 11px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ice);
+}
+
+.mesh-lab-presets,
+.mesh-lab-mode-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.desk button.mesh-lab-pill,
+button.mesh-lab-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--muted);
+  font: 600 11px var(--mono);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.desk button.mesh-lab-pill:hover:not(:disabled) {
+  transform: none;
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--cyan) 40%, var(--line));
+  background: color-mix(in srgb, var(--surface) 84%, var(--soft));
+}
+
+.desk button.mesh-lab-pill.is-active {
+  color: var(--ice);
+  border-color: color-mix(in srgb, var(--cyan) 58%, var(--line));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 94%, var(--lg-rim-hi)) 0%,
+    color-mix(in srgb, var(--panel) 86%, var(--lg-rim-caustic)) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim-hi),
+    0 3px 10px color-mix(in srgb, var(--midnight) 20%, transparent);
+}
+
+.mesh-lab-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px 14px;
+}
+
+.mesh-lab-curve-cell {
+  display: grid;
+  gap: 6px;
+  grid-column: span 2;
+}
+
+@media (max-width: 680px) {
+  .mesh-lab-curve-cell {
+    grid-column: span 1;
+  }
+}
+
+.mesh-lab-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mesh-lab-slider input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.mesh-lab-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.mesh-lab-actions .jelly-glass-btn {
+  padding: 5px 11px;
+  font-size: 11.5px;
+}

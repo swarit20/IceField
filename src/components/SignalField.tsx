@@ -7,7 +7,11 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { Activity, Gauge, LoaderCircle, X } from "lucide-react";
 import { JellyGlassButton } from "./JellyGlassButton";
-import { clamp } from "./fieldSettings";
+import {
+  clamp,
+  DEFAULT_MESH_LAB_SETTINGS,
+  type MeshLabSettings,
+} from "./fieldSettings";
 import {
   formatSpeedValue,
   speedUnitLabel,
@@ -28,9 +32,7 @@ const Z_NEAR = -1.25;
 
 // Tuned artifact-free 3D mesh physics
 const MESH_WAVE_AMP = 0.54;
-const MESH_FLOW_SPEED = 1.70;
 const MESH_INPUT_DAMPING = 0.90;
-const MESH_SPATIAL_BLUR = 4;
 const MESH_MAX_SLOPE = 0.145;
 const MESH_EDGE_TAPER = 0.11;
 const MESH_HARMONIC_RIPPLE = 0.70;
@@ -188,6 +190,7 @@ export interface BandwidthWaveProps {
   onSpeedTestSample?: (bps: number | null) => void;
   speedUnit?: SpeedUnit;
   onToggleSpeedUnit?: () => void;
+  meshTuning?: MeshLabSettings;
 }
 
 export interface SharedTelemetryProps {
@@ -215,6 +218,7 @@ export interface SharedTelemetryProps {
   onCancelSpeedTest: () => void;
   speedUnit: SpeedUnit;
   onToggleSpeedUnit?: () => void;
+  meshTuning?: MeshLabSettings;
 }
 
 /**
@@ -227,7 +231,6 @@ export function SignalField3D({
   capBps,
   effectiveActive,
   effectiveBps,
-  sessionPeakBps,
   pingOn,
   lastPingMs,
   onTogglePing,
@@ -239,6 +242,7 @@ export function SignalField3D({
   onStartSpeedTest,
   onCancelSpeedTest,
   speedUnit,
+  meshTuning = DEFAULT_MESH_LAB_SETTINGS,
 }: SharedTelemetryProps) {
   const rows = compact ? 20 : 58;
   const cols = compact ? 44 : 99;
@@ -279,9 +283,6 @@ export function SignalField3D({
   const selectionRef = useRef({ row: -1, col: -1, isReal: true });
 
   const seededOnceRef = useRef(false);
-  const yScaleMbpsRef = useRef(
-    Math.max(56, ((sessionPeakBps * 8) / 1e6) * 1.15, capBps !== null ? ((capBps * 8) / 1e6) * 1.2 : 0),
-  );
   const idleReliefRef = useRef(effectiveActive ? 1 : 0);
   const hoverMixRef = useRef(0);
   const waveClockRef = useRef(68.0);
@@ -322,11 +323,11 @@ export function SignalField3D({
 
   const stateRef = useRef({
     w: box.w, h: box.h, rows, cols, dprCap, compact,
-    effectiveActive, effectiveBps, capBps,
+    effectiveActive, effectiveBps, capBps, meshTuning,
   });
   stateRef.current = {
     w: box.w, h: box.h, rows, cols, dprCap, compact,
-    effectiveActive, effectiveBps, capBps,
+    effectiveActive, effectiveBps, capBps, meshTuning,
   };
 
   useEffect(() => {
@@ -570,9 +571,10 @@ export function SignalField3D({
         rebuildStaticTables(w, h, rCount, cCount);
       }
 
+      const tuning = s.meshTuning;
       const reduce = motionQuery.matches;
       if (!reduce && (wantFlow || idleReliefRef.current > 0.015 || wantOcean || hoverMixRef.current > 0.015)) {
-        waveClockRef.current += dt * MESH_FLOW_SPEED;
+        waveClockRef.current += dt * tuning.flowSpeed;
       }
       const tSec = waveClockRef.current;
 
@@ -631,10 +633,6 @@ export function SignalField3D({
       const idleR = reduce ? wantRelief : idleReliefRef.current;
       const oceanM = reduce ? 0 : hoverMixRef.current;
       const capMbps = s.capBps !== null ? (s.capBps * 8) / 1e6 : null;
-      const desiredScaleMbps = Math.max(56, maxBufMbps * 1.18, capMbps !== null ? capMbps * 1.24 : 0);
-      yScaleMbpsRef.current += (desiredScaleMbps - yScaleMbpsRef.current) * (1 - Math.exp(-dt * 3.6));
-      if (Math.abs(desiredScaleMbps - yScaleMbpsRef.current) < 0.05) yScaleMbpsRef.current = desiredScaleMbps;
-      const yScaleMbps = Math.max(56, yScaleMbpsRef.current);
 
       const phase = tSec * SAMPLE_HZ - lastSampleRef.current;
       const invZSpan = rCount / (Z_FAR - Z_NEAR);
@@ -667,7 +665,23 @@ export function SignalField3D({
         const entryTaper =
           smoothstep(-0.04, -0.04 + MESH_EDGE_TAPER, u) *
           (1 - 0.18 * smoothstep(1.0 - MESH_EDGE_TAPER * 0.45, 1.38, u));
-        const activeNorm = Math.min(1.04, (spd / yScaleMbps) * entryTaper);
+        let activeNorm: number;
+        if (tuning.scaleMode === "soft-log") {
+          const k = 48;
+          const refMbps = Math.max(80, tuning.anchorCeilingMBps * 8);
+          activeNorm = Math.min(
+            1.08,
+            (Math.log1p(spd / k) / Math.log1p(refMbps / k)) * 0.88 * tuning.verticalGain * entryTaper,
+          );
+        } else {
+          const refMbps = Math.max(40, tuning.anchorCeilingMBps * 8);
+          const ratio = spd / refMbps;
+          const scaled =
+            ratio <= 1
+              ? Math.pow(ratio, 0.82) * 0.82
+              : 0.82 + 0.22 * Math.tanh((ratio - 1) * 1.15);
+          activeNorm = Math.min(1.08, scaled * tuning.verticalGain * entryTaper);
+        }
         const dCur = hasCursorBump ? (u - cursorU) * 4.2 : 0;
         const cursorSwell = hasCursorBump ? 0.065 * Math.exp(-(dCur * dCur)) : 0;
         const oceanNorm =
@@ -687,7 +701,7 @@ export function SignalField3D({
         pool.colSpeed[c] = spd;
         pool.colA[c] = a;
         pool.colCrest[c] = crest;
-        pool.colCosTwist[c] = 8 + 4 * cosTw;
+        pool.colCosTwist[c] = (8 + 4 * cosTw) * tuning.narrowness;
         pool.colSinTwist[c] = sinTw;
         pool.colCosTwistRaw[c] = cosTw;
 
@@ -730,7 +744,8 @@ export function SignalField3D({
           const dz = z - pool.colCrest[c];
           const sin5zTw = s5z * pool.colCosTwistRaw[c] + c5z * pool.colSinTwist[c];
           const warp = dz * (1 + 0.34 * sin5zTw);
-          const profile = 0.14 + 0.86 * Math.exp(-(warp * warp) * pool.colCosTwist[c]);
+          const rawRidge = Math.exp(-(warp * warp) * pool.colCosTwist[c]);
+          const profile = 0.025 + 0.975 * Math.pow(clamp(rawRidge, 0, 1), tuning.sharpness);
           const sin8 = pool.colSin8u[c] * c24z + pool.colCos8u[c] * s24z;
           const cos3 = c3z * pool.colCos4u[c] + s3z * pool.colSin4u[c];
           const sin15 = pool.colSin15u[c] * c31z - pool.colCos15u[c] * s31z;
@@ -738,8 +753,9 @@ export function SignalField3D({
         }
       }
 
-      // 4-pass 2D separable [0.25, 0.50, 0.25] spatial blur (eliminates sharp spikes & scallops)
-      for (let p = 0; p < MESH_SPATIAL_BLUR; p++) {
+      // Tunable 2D separable [0.25, 0.50, 0.25] spatial blur
+      const blurPasses = tuning.sharpness >= 1.25 ? 2 : 3;
+      for (let p = 0; p < blurPasses; p++) {
         for (let r = 0; r <= rCount; r++) {
           const ro = r * stride;
           hB[ro] = hA[ro] * 0.75 + hA[ro + 1] * 0.25;
@@ -759,19 +775,20 @@ export function SignalField3D({
       }
 
       // Bidirectional horizontal max-slope clamp (anti-finger)
+      const maxSlope = MESH_MAX_SLOPE * Math.max(1, tuning.sharpness * 0.95);
       for (let r = 0; r <= rCount; r++) {
         const ro = r * stride;
         for (let c = 1; c <= cCount; c++) {
           const prev = hA[ro + c - 1];
           const cur = hA[ro + c];
-          if (cur - prev > MESH_MAX_SLOPE) hA[ro + c] = prev + MESH_MAX_SLOPE;
-          else if (prev - cur > MESH_MAX_SLOPE) hA[ro + c] = prev - MESH_MAX_SLOPE;
+          if (cur - prev > maxSlope) hA[ro + c] = prev + maxSlope;
+          else if (prev - cur > maxSlope) hA[ro + c] = prev - maxSlope;
         }
         for (let c = cCount - 1; c >= 0; c--) {
           const next = hA[ro + c + 1];
           const cur = hA[ro + c];
-          if (cur - next > MESH_MAX_SLOPE) hA[ro + c] = next + MESH_MAX_SLOPE;
-          else if (next - cur > MESH_MAX_SLOPE) hA[ro + c] = next - MESH_MAX_SLOPE;
+          if (cur - next > maxSlope) hA[ro + c] = next + maxSlope;
+          else if (next - cur > maxSlope) hA[ro + c] = next - maxSlope;
         }
       }
 
@@ -965,8 +982,7 @@ export function SignalField3D({
         smoothInputMbpsRef.current === 0 &&
         !pointerRef.current.active &&
         !kbdRef.current.active &&
-        !hoveredRef.current &&
-        Math.abs(desiredScaleMbps - yScaleMbpsRef.current) < 0.05;
+        !hoveredRef.current;
 
       if (!document.hidden && !blurred && !settledIdle) {
         raf = requestAnimationFrame(frame);
@@ -1016,7 +1032,7 @@ export function SignalField3D({
 
   useEffect(() => {
     wakeRef.current();
-  }, [effectiveActive, effectiveBps, box.w, box.h, compact, capBps, speedUnit, samples]);
+  }, [effectiveActive, effectiveBps, box.w, box.h, compact, capBps, speedUnit, samples, meshTuning]);
 
   function handleCanvasKeyDown(e: ReactKeyboardEvent<HTMLCanvasElement>) {
     if (compact) return;

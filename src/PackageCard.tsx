@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Archive, ChevronDown, ExternalLink, FolderOpen, Pause, Play, RotateCw, X } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import { Dialog } from "./Controls";
+import { Dialog, RefreshLinkButton } from "./Controls";
 import { JellyGlassButton } from "./components/JellyGlassButton";
 import { fmt, speed, type Desk } from "./useDesk";
 
@@ -44,6 +44,14 @@ export function PackageCard({ job, desk, floating = false }: { job: DownloadPack
   const [page, setPage] = useState(0);
   const [replacement, setReplacement] = useState<{ id: number; name: string } | null>(null);
   const [incompatible,setIncompatible]=useState("");
+  const [refreshPhase, setRefreshPhase] = useState<"idle" | "refreshing" | "done">("idle");
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const pageSize = 25;
   const filteredParts = expanded ? (failedOnly ? job.parts.filter(part => part.status === "failed") : job.parts) : [];
   const pageCount = Math.max(1, Math.ceil(filteredParts.length / pageSize));
@@ -87,15 +95,22 @@ export function PackageCard({ job, desk, floating = false }: { job: DownloadPack
         </div>
       </div>
       {job.extraction_notice && <p role="status">{job.extraction_notice}</p>}
-      {!expanded && firstFailure?.error && <div className="package-actions">
-        <p className="package-error" role="status">{firstFailure.error}</p>
-        {failedParts.length > 1 ? (
-          <JellyGlassButton title="Open all failed parts in your browser — captured downloads automatically re-attach to this bundle" onClick={() => void act("open_failed_parts_in_browser")}>Open all in browser ({failedParts.length})</JellyGlassButton>
-        ) : (
-          <JellyGlassButton title="Open in browser — captured download automatically re-attaches to this bundle" onClick={() => void act("open_part_page", firstFailure.id)}>Open in browser</JellyGlassButton>
-        )}
-        <JellyGlassButton onClick={() => {setIncompatible("");setReplacement(firstFailure)}}>Refresh link</JellyGlassButton>
-      </div>}
+      <div
+        className={"smooth-reveal-row" + (!expanded && firstFailure?.error ? " is-open" : "")}
+        aria-hidden={!(!expanded && firstFailure?.error)}
+      >
+        <div className="smooth-reveal-inner">
+          {!expanded && firstFailure?.error && <div className="package-actions">
+            <p className="package-error" role="status">{firstFailure.error}</p>
+            {failedParts.length > 1 ? (
+              <JellyGlassButton title="Open all failed parts in your browser — captured downloads automatically re-attach to this bundle" onClick={() => void act("open_failed_parts_in_browser")}>Open all in browser ({failedParts.length})</JellyGlassButton>
+            ) : (
+              <JellyGlassButton title="Open in browser — captured download automatically re-attaches to this bundle" onClick={() => void act("open_part_page", firstFailure.id)}>Open in browser</JellyGlassButton>
+            )}
+            <RefreshLinkButton onClick={() => { setIncompatible(""); setRefreshPhase("idle"); setReplacement(firstFailure); }} />
+          </div>}
+        </div>
+      </div>
       {expanded && <>
         <div className="package-actions">
           <JellyGlassButton aria-pressed={failedOnly} onClick={() => { setFailedOnly(!failedOnly); setPage(0); }}>Failed only</JellyGlassButton>
@@ -111,34 +126,78 @@ export function PackageCard({ job, desk, floating = false }: { job: DownloadPack
           <div><strong title={part.name}>{part.name}</strong><small>{part.error ?? part.status} · {fmt(part.downloaded)} / {fmt(part.size)}</small></div>
           {part.status === "failed" && <div className="package-actions">
             <JellyGlassButton disabled={desk.busy} onClick={() => void act("open_part_page", part.id)}>Open in browser</JellyGlassButton>
-            <JellyGlassButton disabled={desk.busy} onClick={() => {setIncompatible("");setReplacement(part)}}>Refresh link</JellyGlassButton>
+            <RefreshLinkButton disabled={desk.busy} onClick={() => { setIncompatible(""); setRefreshPhase("idle"); setReplacement(part); }} />
             <JellyGlassButton disabled={desk.busy} onClick={() => void act("retry_failed_parts", part.id)}>Retry</JellyGlassButton>
           </div>}
         </li>)}
         </ul>
       </>}
-      {replacement && <Dialog title="Refresh download link" close={() => !desk.busy && setReplacement(null)}>
+      {replacement && <Dialog title="Refresh download link" close={() => !desk.busy && refreshPhase !== "refreshing" && setReplacement(null)}>
         <p title={replacement.name}>Paste the direct file URL from your browser.</p>
         <form onSubmit={async event => {
           event.preventDefault();
+          if (refreshPhase === "refreshing") return;
           const url = String(new FormData(event.currentTarget).get("url") ?? "").trim();
           const linked=job.parts.find(p=>p.id===replacement.id)?.download_id;
+          setRefreshPhase("refreshing");
+          const minSpin = new Promise<void>(resolve => window.setTimeout(resolve, 700));
+          let succeeded = false;
           if (linked != null) {
             await desk.run(async ()=>{
-              const result=await invoke<{status:string;reason?:string}>("refresh_download_url",{downloadId:linked,newUrl:url,forceRestart:!!incompatible});
-              if(result.status==="incompatible")setIncompatible(result.reason ?? "The files differ.");
-              else setReplacement(null);
-            });return;
+              const [result] = await Promise.all([
+                invoke<{status:string;reason?:string}>("refresh_download_url",{downloadId:linked,newUrl:url,forceRestart:!!incompatible}),
+                minSpin,
+              ]);
+              if(result.status==="incompatible") setIncompatible(result.reason ?? "The files differ.");
+              else succeeded = true;
+            });
+          } else {
+            const ok = await desk.run(async () => {
+              await Promise.all([
+                invoke<void>("replace_package_part_url", { packageId: job.package_id, partId: replacement.id, url }),
+                minSpin,
+              ]);
+            });
+            if (ok) succeeded = true;
           }
-          if (await desk.run(() => invoke<void>("replace_package_part_url", { packageId: job.package_id, partId: replacement.id, url }))) {
-            setReplacement(null);
+          if (!mountedRef.current) return;
+          if (succeeded) {
+            setRefreshPhase("done");
+            window.setTimeout(() => {
+              if (mountedRef.current) {
+                setReplacement(null);
+                setRefreshPhase("idle");
+              }
+            }, 260);
+          } else {
+            setRefreshPhase("idle");
           }
         }}>
           {incompatible && <p role="alert">{incompatible} Restarting discards saved progress.</p>}
-          <label>Replacement URL<input onChange={()=>setIncompatible("")} name="url" type="url" required disabled={desk.busy} /></label>
+          <label>Replacement URL<input onChange={()=>setIncompatible("")} name="url" type="url" required disabled={desk.busy || refreshPhase === "refreshing"} /></label>
           <div className="confirm-actions">
-            <JellyGlassButton type="button" disabled={desk.busy} onClick={() => setReplacement(null)}>Cancel</JellyGlassButton>
-            <JellyGlassButton type="submit" variant="primary" disabled={desk.busy}>{incompatible?"Restart from 0%":"Verify and retry"}</JellyGlassButton>
+            <JellyGlassButton type="button" disabled={desk.busy || refreshPhase === "refreshing"} onClick={() => setReplacement(null)}>Cancel</JellyGlassButton>
+            <JellyGlassButton
+              type="submit"
+              variant="primary"
+              className={
+                "refresh-submit-btn" +
+                (refreshPhase === "refreshing" ? " is-refreshing" : "") +
+                (refreshPhase === "done" ? " is-done" : "")
+              }
+              disabled={desk.busy || refreshPhase === "refreshing"}
+            >
+              <RotateCw size={13} className="refresh-link-icon" aria-hidden="true" />
+              <span className="refresh-link-label" key={refreshPhase}>
+                {refreshPhase === "refreshing"
+                  ? "Refreshing…"
+                  : refreshPhase === "done"
+                    ? "Updated"
+                    : incompatible
+                      ? "Restart from 0%"
+                      : "Verify and retry"}
+              </span>
+            </JellyGlassButton>
           </div>
         </form>
       </Dialog>}

@@ -34,7 +34,10 @@ pub async fn owned_id(db: &SqlitePool, path: &str, label: &str) -> Result<i64> {
     .await?
     .context("This file is no longer a completed download.")?;
     ensure!(
-        label == "main" || label == format!("hud-{id}") || label == format!("complete-{id}"),
+        label == "main"
+            || label == crate::dashboard::DOWNLOAD_POPUP_LABEL
+            || label == format!("hud-{id}")
+            || label == format!("complete-{id}"),
         "This window belongs to another download."
     );
     Ok(id)
@@ -408,7 +411,13 @@ pub async fn permanently_delete_downloaded_file(
     let _control = e.control.lock().await;
     remove_threat(&e.db, id, &path)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let app = window.app_handle();
+    if !app.webview_windows().is_empty() {
+        use tauri::Emitter;
+        let _ = app.emit("dashboard-changed", ());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -462,6 +471,7 @@ mod tests {
                 assert_eq!(crate::antivirus::scan(&db,id,path).await.unwrap(),expected);
                 assert_eq!(sqlx::query_scalar::<_,String>("SELECT av_status FROM downloads WHERE id=?").bind(id).fetch_one(&db).await.unwrap(),expected);
                 assert!(owned_id(&db,path,"complete-99").await.is_err());
+                assert_eq!(owned_id(&db,path,crate::dashboard::DOWNLOAD_POPUP_LABEL).await.unwrap(),id);
                 if id!=3 {
                     assert!(remove_threat(&db,id,path).await.is_err());
                     assert!(file.is_file());

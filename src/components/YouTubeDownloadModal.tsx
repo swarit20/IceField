@@ -63,6 +63,43 @@ export function YouTubeDownloadModal({
   );
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [modeAnimating, setModeAnimating] = useState(false);
+  const [formatAnimating, setFormatAnimating] = useState(false);
+  const modeAnimTimerRef = useRef<number>();
+  const formatAnimTimerRef = useRef<number>();
+
+  function selectMediaType(next: "video" | "audio") {
+    if (next === mediaType) return;
+    setMediaType(next);
+    setModeAnimating(false);
+    window.clearTimeout(modeAnimTimerRef.current);
+    requestAnimationFrame(() => {
+      setModeAnimating(true);
+      modeAnimTimerRef.current = window.setTimeout(() => {
+        setModeAnimating(false);
+      }, 380);
+    });
+  }
+
+  function selectVideoFormat(next: VideoFormat) {
+    if (next === videoFormat) return;
+    setVideoFormat(next);
+    setFormatAnimating(false);
+    window.clearTimeout(formatAnimTimerRef.current);
+    requestAnimationFrame(() => {
+      setFormatAnimating(true);
+      formatAnimTimerRef.current = window.setTimeout(() => {
+        setFormatAnimating(false);
+      }, 380);
+    });
+  }
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(modeAnimTimerRef.current);
+      window.clearTimeout(formatAnimTimerRef.current);
+    };
+  }, []);
 
   async function runProbe(targetUrl: string) {
     const seq = ++requestIdRef.current;
@@ -144,6 +181,7 @@ export function YouTubeDownloadModal({
       if (picked) {
         setOutputDir(picked);
         setSubmitError("");
+        void invoke("set_default_save_folder", { folder: picked }).catch(() => {});
       }
     } catch (err) {
       setSubmitError(String(err));
@@ -321,45 +359,45 @@ export function YouTubeDownloadModal({
                   </div>
                 </div>
 
-                <LayoutGroup id="yt-mode-group">
-                  <div
-                    role="tablist"
-                    aria-label="Download mode"
-                    className="yt-droplet-bar"
-                  >
-                    {(
-                      [
-                        { id: "video", label: "Video", Icon: Film },
-                        { id: "audio", label: "Audio Only", Icon: Music },
-                      ] as const
-                    ).map(({ id, label, Icon }) => {
-                      const active = mediaType === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          disabled={submitting}
-                          className={
-                            "yt-droplet-btn yt-mode-btn" +
-                            (active ? " chosen" : "")
-                          }
-                          onClick={() => setMediaType(id)}
-                        >
-                          {active && (
-                            <DropletLens
-                              layoutId="yt-mode-droplet"
-                              className="rail-active-pill yt-active-pill"
-                            />
-                          )}
-                          <Icon size={14} />
-                          <span>{label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </LayoutGroup>
+                <div
+                  role="tablist"
+                  aria-label="Download mode"
+                  className="yt-droplet-bar"
+                  data-mode={mediaType}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={
+                      "yt-mode-thumb droplet-lens lg-refract-droplet rail-active-pill yt-active-pill" +
+                      (modeAnimating ? " is-gliding" : "")
+                    }
+                  />
+                  {(
+                    [
+                      { id: "video", label: "Video", Icon: Film },
+                      { id: "audio", label: "Audio Only", Icon: Music },
+                    ] as const
+                  ).map(({ id, label, Icon }) => {
+                    const active = mediaType === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        disabled={submitting}
+                        className={
+                          "yt-droplet-btn yt-mode-btn" +
+                          (active ? " chosen" : "")
+                        }
+                        onClick={() => selectMediaType(id)}
+                      >
+                        <Icon size={14} />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
                 {mediaType === "video" ? (
                   <>
@@ -413,47 +451,49 @@ export function YouTubeDownloadModal({
                       <div className="yt-section-head">
                         <span>Format</span>
                       </div>
-                      <LayoutGroup id="yt-vfmt-group">
-                        <div className="yt-format-grid">
-                          {(["mp4", "webm"] as const).map((ext) => {
-                            const active = videoFormat === ext;
-                            const bytesForExt =
-                              ext === "mp4"
-                                ? selectedVideoOption?.mp4Bytes
-                                : selectedVideoOption?.webmBytes;
-                            return (
-                              <button
-                                key={ext}
-                                type="button"
-                                disabled={submitting}
-                                aria-pressed={active}
-                                className={
-                                  "yt-droplet-btn yt-option-btn" +
-                                  (active ? " chosen" : "")
-                                }
-                                onClick={() => setVideoFormat(ext)}
-                              >
-                                {active && (
-                                  <DropletLens
-                                    layoutId="yt-vfmt-droplet"
-                                    className="rail-active-pill yt-active-pill"
-                                  />
-                                )}
-                                <span className="yt-pill-copy">
-                                  <strong>
-                                    {ext === "mp4" ? "MP4" : "WebM"}
-                                  </strong>
-                                  <small>
-                                    {bytesForExt
-                                      ? fmt(bytesForExt)
-                                      : "Best mux"}
-                                  </small>
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </LayoutGroup>
+                      <div
+                        className="yt-format-grid"
+                        data-format={videoFormat}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={
+                            "yt-mode-thumb droplet-lens lg-refract-droplet rail-active-pill yt-active-pill" +
+                            (formatAnimating ? " is-gliding" : "")
+                          }
+                        />
+                        {(["mp4", "webm"] as const).map((ext) => {
+                          const active = videoFormat === ext;
+                          const bytesForExt =
+                            ext === "mp4"
+                              ? selectedVideoOption?.mp4Bytes
+                              : selectedVideoOption?.webmBytes;
+                          return (
+                            <button
+                              key={ext}
+                              type="button"
+                              disabled={submitting}
+                              aria-pressed={active}
+                              className={
+                                "yt-droplet-btn yt-option-btn yt-mode-btn" +
+                                (active ? " chosen" : "")
+                              }
+                              onClick={() => selectVideoFormat(ext)}
+                            >
+                              <span className="yt-pill-copy">
+                                <strong>
+                                  {ext === "mp4" ? "MP4" : "WebM"}
+                                </strong>
+                                <small>
+                                  {bytesForExt
+                                    ? fmt(bytesForExt)
+                                    : "Best mux"}
+                                </small>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </>
                 ) : (

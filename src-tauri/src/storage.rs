@@ -4,6 +4,7 @@ use sqlx::{
 };
 use std::{path::Path, time::Duration};
 
+/// Opens the SQLite pool with WAL configuration and runs embedded migrations.
 pub async fn open(path: &Path) -> Result<SqlitePool, Box<dyn std::error::Error>> {
     tokio::fs::create_dir_all(path.parent().ok_or("Invalid database path")?).await?;
     let options = SqliteConnectOptions::new()

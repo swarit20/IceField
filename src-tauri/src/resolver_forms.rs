@@ -110,17 +110,25 @@ pub async fn resolve(original: &Url, client: &Client, mut reply: reqwest::Respon
         }
         let html = String::from_utf8(super::resolvers::text_body(reply).await?)
             .context("Expected a download form")?;
-        match step(&page, &html)? {
-            Step::Link(url) => return Ok(url),
-            Step::Form(url, fields, delay) => {
+        match step(&page, &html) {
+            Ok(Step::Link(url)) => return Ok(url),
+            Ok(Step::Form(url, fields, delay)) => {
                 tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
                 reply = super::resolvers::send_retry(
-                    client
-                        .post(url)
-                        .header("Referer", page.as_str())
-                        .form(&fields),
+                    super::resolvers::with_browser_headers(
+                        client.post(url),
+                        Some(page.as_str()),
+                        true,
+                    )
+                    .form(&fields),
                 )
                 .await?;
+            }
+            Err(err) => {
+                if super::resolvers::is_active_challenge(html.as_bytes()) {
+                    return Err(super::resolvers::ResolverError::BrowserChallengeRequired { url: page }.into());
+                }
+                return Err(err);
             }
         }
     }

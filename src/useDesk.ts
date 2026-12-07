@@ -74,6 +74,8 @@ type Snapshot = {
   segments: Chunk[];
   usage: Usage;
   free: number | null;
+  free_label?: string | null;
+  save_dir?: string | null;
   countdown: { id: number; action: string; deadline: number } | null;
 };
 export const labels: Record<State, string> = {
@@ -108,6 +110,13 @@ export const fmt = (n: number | null) =>
         : n >= 1e3
           ? (n / 1e3).toFixed(1) + " KB"
           : n + " B";
+export function fmtDiskFree(bytes: number | null): string {
+  if (bytes === null) return "Unavailable";
+  if (bytes >= 1099511627776) {
+    return (bytes / 1099511627776).toFixed(2) + " TB";
+  }
+  return (bytes / 1073741824).toFixed(2) + " GB";
+}
 export type SpeedUnit = "mbps" | "MBps";
 export const SPEED_UNIT_KEY = "swiftfetch_speed_unit";
 
@@ -395,8 +404,47 @@ type Telemetry = {
   elapsed_ms: number;
 };
 const hudParam = desktop ? new URLSearchParams(location.search).get("hud") : null;
-const singleHudId = hudParam !== null ? Number(hudParam) : null;
+const isUnifiedHud = hudParam === "active";
+const singleHudId = hudParam !== null && /^\d+$/.test(hudParam) ? Number(hudParam) : null;
 const snapshotArgs = singleHudId !== null ? { downloadId: singleHudId } : {};
+
+const SIM_POPUP_PRESETS = [
+  {
+    name: "Unreal_Engine_5.5_Shaders.pak",
+    size: 1.85e9,
+    category: "Archives",
+    site: "cdn.unrealengine.com",
+    speedBps: 34e6,
+  },
+  {
+    name: "Alpine_HDRI_Pack_8K.zip",
+    size: 940e6,
+    category: "Archives",
+    site: "polyhaven.org",
+    speedBps: 28e6,
+  },
+  {
+    name: "DaVinci_Resolve_Studio_19.exe",
+    size: 3.1e9,
+    category: "Software",
+    site: "sw.blackmagicdesign.com",
+    speedBps: 46e6,
+  },
+  {
+    name: "Blender_4.4_Benchmark.tar.xz",
+    size: 1.24e9,
+    category: "Archives",
+    site: "download.blender.org",
+    speedBps: 31e6,
+  },
+] as const;
+
+function seedSpeedCurve(baseBps: number): number[] {
+  return Array.from({ length: 12 }, (_, i) =>
+    Math.round(baseBps * (0.88 + 0.16 * Math.sin(i * 0.72 + 0.4))),
+  );
+}
+
 export function useDesk(speedTestActive = false) {
   const visible = useWindowForeground();
   const [speedUnit, toggleSpeedUnit] = useSpeedUnit();
@@ -408,7 +456,15 @@ export function useDesk(speedTestActive = false) {
     ),
     [error, alert] = useState(""),
     [history, setHistory] = useState<Record<number, number[]>>({}),
-    [previewHud, setHud] = useState<number | null>(null);
+    [previewHud, setPreviewHudRaw] = useState<number | null>(null),
+    [popupOpen, setPopupOpen] = useState(false);
+  const setHud = useCallback((id: number | null) => {
+    setPreviewHudRaw(id);
+    setPopupOpen(id !== null);
+  }, []);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const simPresetIdx = useRef(0);
   const demoRef = useRef(demo);
   demoRef.current = demo;
   const activeTransfers = data.items.some((j) => j.status === "active");
@@ -484,7 +540,9 @@ export function useDesk(speedTestActive = false) {
       const activeOrTesting =
         activeRef.current || speedTestActiveRef.current;
       if (demo) return activeOrTesting ? 1000 : null;
-      return activeRef.current ? (singleHudId === null ? 650 : 1400) : null;
+      if (!activeRef.current) return null;
+      if (isUnifiedHud) return 350;
+      return singleHudId === null ? 650 : 1400;
     };
 
     const scheduleNext = (delayMs: number | null) => {
@@ -639,7 +697,7 @@ export function useDesk(speedTestActive = false) {
           items: s.items.filter((k) => k.id !== j.id),
           segments: s.segments.filter((k) => k.download_id !== j.id),
         }));
-        if (previewHud === j.id) setHud(null);
+        if (previewHud === j.id) setPreviewHudRaw(null);
       } else if (a === "refresh") {
         mutate(j.id, (k) => ({
           ...k,
@@ -833,12 +891,144 @@ export function useDesk(speedTestActive = false) {
       packages: snapshot.packages?.map(job => ({ ...job, queue_hidden: true })),
     }));
   }
+  function simOpenSinglePopup() {
+    if (!demoRef.current) return;
+    const snap = dataRef.current;
+    const partIds = new Set(
+      (snap.packages ?? []).flatMap((p) => p.parts.map((pt) => pt.download_id)),
+    );
+    const activeSingles = snap.items
+      .filter((j) => !partIds.has(j.id) && j.status === "active")
+      .sort((a, b) => (a.created_ms ?? 0) - (b.created_ms ?? 0) || a.id - b.id);
+
+    if (activeSingles.length > 1) {
+      const keepId = activeSingles[0].id;
+      const pauseIds = new Set(activeSingles.slice(1).map((j) => j.id));
+      setData((s) => {
+        const items = s.items.map((j) =>
+          pauseIds.has(j.id)
+            ? { ...j, status: "paused" as State, updated_ms: Date.now() }
+            : j,
+        );
+        return { ...s, items, segments: items.flatMap(chunks) };
+      });
+      setHistory((old) =>
+        old[keepId]?.length ? old : { ...old, [keepId]: seedSpeedCurve(42e6) },
+      );
+    } else if (activeSingles.length === 1) {
+      const keepId = activeSingles[0].id;
+      setHistory((old) =>
+        old[keepId]?.length ? old : { ...old, [keepId]: seedSpeedCurve(42e6) },
+      );
+    } else {
+      const id = ++lastId.current;
+      const stamp = Date.now();
+      const job: Job = {
+        ...example(
+          id,
+          "SignalField_Studio_4K_Master.mov",
+          "cdn.signalfield.app",
+          "active",
+          2.4e9,
+          0.18,
+          stamp,
+        ),
+        category: "Videos",
+        connections: 8,
+      };
+      setData((s) => {
+        const items = [job, ...s.items];
+        return { ...s, items, segments: items.flatMap(chunks) };
+      });
+      setHistory((old) => ({ ...old, [id]: seedSpeedCurve(42e6) }));
+    }
+    setPreviewHudRaw(null);
+    setPopupOpen(true);
+  }
+
+  function simAddPopupDownload() {
+    if (!demoRef.current) return;
+    const preset =
+      SIM_POPUP_PRESETS[simPresetIdx.current % SIM_POPUP_PRESETS.length];
+    simPresetIdx.current += 1;
+    const id = ++lastId.current;
+    const maxCreated = dataRef.current.items.reduce(
+      (max, item) => Math.max(max, item.created_ms ?? 0),
+      0,
+    );
+    const stamp = Math.max(Date.now(), maxCreated + 10);
+    const job: Job = {
+      ...example(
+        id,
+        preset.name,
+        preset.site,
+        "active",
+        preset.size,
+        0.04,
+        stamp,
+      ),
+      category: preset.category,
+      connections: 8,
+    };
+    setData((s) => {
+      const items = [job, ...s.items];
+      return { ...s, items, segments: items.flatMap(chunks) };
+    });
+    setHistory((old) => ({ ...old, [id]: seedSpeedCurve(preset.speedBps) }));
+    setPopupOpen(true);
+  }
+
+  function simFinishFirstPopupDownload() {
+    if (!demoRef.current) return;
+    const snap = dataRef.current;
+    const partIds = new Set(
+      (snap.packages ?? []).flatMap((p) => p.parts.map((pt) => pt.download_id)),
+    );
+    const activeSingles = snap.items
+      .filter(
+        (j) =>
+          !partIds.has(j.id) &&
+          (j.status === "active" ||
+            j.status === "probing" ||
+            j.status === "verifying"),
+      )
+      .sort((a, b) => (a.created_ms ?? 0) - (b.created_ms ?? 0) || a.id - b.id);
+    const top = activeSingles[0];
+    if (!top) return;
+
+    setData((s) => {
+      const items = s.items.map((j) =>
+        j.id === top.id
+          ? {
+              ...j,
+              status: "completed" as State,
+              downloaded: j.total_bytes ?? j.downloaded,
+              charged_bytes: j.total_bytes ?? j.charged_bytes,
+              updated_ms: Date.now(),
+            }
+          : j,
+      );
+      return { ...s, items, segments: items.flatMap(chunks) };
+    });
+    if (previewHud === top.id) {
+      setPreviewHudRaw(null);
+    }
+    if (activeSingles.length > 1) {
+      setPopupOpen(true);
+    }
+  }
+
   return {
     data,
     demo,
     preview,
     previewHud,
     setHud,
+    popupOpen,
+    setPopupOpen,
+    simOpenSinglePopup,
+    simAddPopupDownload,
+    simFinishFirstPopupDownload,
     error,
     alert,
     busy,

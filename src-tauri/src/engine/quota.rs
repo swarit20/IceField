@@ -18,6 +18,11 @@ pub enum Claim {
     Wait,
     Limit,
 }
+pub enum WaveClaim {
+    Work(Vec<(i64, Lease)>),
+    Empty,
+    Limit,
+}
 #[derive(Deserialize, Clone)]
 pub struct Policy {
     pub enabled: bool,
@@ -205,6 +210,143 @@ impl Engine {
         }
         Ok(())
     }
+    async fn quota_budget(
+        &self,
+        tx: &mut Tx<'_>,
+        t: &Task,
+    ) -> Result<(i64, bool, Option<i64>, i64, bool)> {
+        let (period, enabled, _global, budget): (i64, bool, i64, Option<i64>) = sqlx::query_as(
+            "SELECT active_period,enabled,limit_bytes,budget_bytes FROM quota_policy,downloads WHERE downloads.id=?",
+        )
+        .bind(t.id)
+        .fetch_one(&mut **tx)
+        .await?;
+        let mut available = i64::MAX;
+        let mut exhausted = false;
+        if enabled && !self.bypass.load(Ordering::SeqCst) {
+            let (used, uncertain, held) = totals(tx, period).await?;
+            let remaining = _global.saturating_sub(used).saturating_sub(uncertain);
+            available = remaining.saturating_sub(held);
+            exhausted = remaining <= 0;
+        }
+        if let Some(cap) = budget {
+            let (used, held): (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT charged_bytes FROM downloads WHERE id=?)+(SELECT COALESCE(SUM(bytes),0) FROM interrupted_reservations WHERE download_id=?),(SELECT COALESCE(SUM(held),0) FROM leases l JOIN chunks c ON c.id=l.chunk_id WHERE c.download_id=?)",
+            )
+            .bind(t.id)
+            .bind(t.id)
+            .bind(t.id)
+            .fetch_one(&mut **tx)
+            .await?;
+            available = available.min(cap.saturating_sub(used).saturating_sub(held));
+            exhausted |= used >= cap;
+        }
+        Ok((period, enabled, budget, available, exhausted))
+    }
+    fn lease_quantum(
+        &self,
+        t: &Task,
+        enabled: bool,
+        budget: Option<i64>,
+        available: i64,
+        span: i64,
+    ) -> i64 {
+        if !t.ranged {
+            return span;
+        }
+        let rate = self.speed.load(Ordering::SeqCst);
+        // Pacing runs inside the response stream. Hold full chunk leases when
+        // uncapped so fast sockets never restart TCP Slow Start mid-chunk.
+        let quantum = if !enabled && budget.is_none() {
+            span
+        } else if rate == 0 {
+            let share = (available / t.threads.max(1)).max(WINDOW);
+            span.min((16 * WINDOW).min(share))
+        } else {
+            (rate as i64 / 8).clamp(1, WINDOW)
+        };
+        span.min(quantum).min(available)
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn insert_lease(
+        tx: &mut Tx<'_>,
+        t: &Task,
+        slot: i64,
+        period: i64,
+        chunk: i64,
+        start: i64,
+        end: i64,
+        n: i64,
+    ) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO leases(chunk_id,period_id,stop_byte,held,worker) VALUES(?,?,?,?,?)",
+        )
+        .bind(chunk)
+        .bind(period)
+        .bind(start + n)
+        .bind(if t.length.is_none() { 0 } else { n })
+        .bind(slot)
+        .execute(&mut **tx)
+        .await?;
+        let lane = &t.stats.slots[slot as usize];
+        lane.protected.store(start, Ordering::SeqCst);
+        lane.limit.store(start + n, Ordering::SeqCst);
+        lane.end.store(end, Ordering::Relaxed);
+        Ok(())
+    }
+    pub(super) async fn claim_wave(&self, t: &Task, count: usize) -> Result<WaveClaim> {
+        if count == 0 {
+            return Ok(WaveClaim::Work(Vec::new()));
+        }
+        let _guard = self.gate.lock().await;
+        let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
+        rotate(&mut tx, None, false).await?;
+        let pending: Vec<(i64, i64, i64)> = sqlx::query_as(
+            "SELECT c.id,next_byte,end_byte FROM chunks c LEFT JOIN leases l ON c.id=l.chunk_id WHERE download_id=? AND l.chunk_id IS NULL AND next_byte<end_byte ORDER BY end_byte-next_byte DESC LIMIT ?",
+        )
+        .bind(t.id)
+        .bind(count as i64)
+        .fetch_all(&mut *tx)
+        .await?;
+        if pending.is_empty() {
+            return Ok(WaveClaim::Empty);
+        }
+        let (period, enabled, budget, mut available, exhausted) =
+            self.quota_budget(&mut tx, t).await?;
+        if exhausted {
+            return Ok(WaveClaim::Limit);
+        }
+        if available <= 0 {
+            return Ok(WaveClaim::Empty);
+        }
+        let mut leases = Vec::with_capacity(pending.len());
+        for (idx, (chunk, start, end)) in pending.into_iter().enumerate() {
+            let span = end - start;
+            if !t.ranged && available < span {
+                return Ok(WaveClaim::Limit);
+            }
+            let n = self.lease_quantum(t, enabled, budget, available, span);
+            if n <= 0 {
+                break;
+            }
+            let slot = idx as i64;
+            Self::insert_lease(&mut tx, t, slot, period, chunk, start, end, n).await?;
+            leases.push((
+                slot,
+                Lease {
+                    chunk,
+                    start,
+                    stop: start + n,
+                },
+            ));
+            available = available.saturating_sub(n);
+            if available <= 0 {
+                break;
+            }
+        }
+        tx.commit().await?;
+        Ok(WaveClaim::Work(leases))
+    }
     pub(super) async fn claim(&self, t: &Task, slot: i64) -> Result<Claim> {
         let _guard = self.gate.lock().await;
         let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
@@ -221,20 +363,8 @@ impl Engine {
             };
             suffix
         };
-        let (period,enabled,global,budget):(i64,bool,i64,Option<i64>)=sqlx::query_as("SELECT active_period,enabled,limit_bytes,budget_bytes FROM quota_policy,downloads WHERE downloads.id=?").bind(t.id).fetch_one(&mut *tx).await?;
-        let mut available = i64::MAX;
-        let mut exhausted = false;
-        if enabled && !self.bypass.load(Ordering::SeqCst) {
-            let (used, uncertain, held) = totals(&mut tx, period).await?;
-            let remaining = global.saturating_sub(used).saturating_sub(uncertain);
-            available = remaining.saturating_sub(held);
-            exhausted = remaining <= 0;
-        }
-        if let Some(cap) = budget {
-            let (used,held):(i64,i64)=sqlx::query_as("SELECT (SELECT charged_bytes FROM downloads WHERE id=?)+(SELECT COALESCE(SUM(bytes),0) FROM interrupted_reservations WHERE download_id=?),(SELECT COALESCE(SUM(held),0) FROM leases l JOIN chunks c ON c.id=l.chunk_id WHERE c.download_id=?)").bind(t.id).bind(t.id).bind(t.id).fetch_one(&mut *tx).await?;
-            available = available.min(cap.saturating_sub(used).saturating_sub(held));
-            exhausted |= used >= cap;
-        }
+        let (period, enabled, budget, available, exhausted) =
+            self.quota_budget(&mut tx, t).await?;
         if exhausted {
             return Ok(Claim::Limit);
         }
@@ -245,42 +375,9 @@ impl Engine {
         if !t.ranged && available < span {
             return Ok(Claim::Limit);
         }
-        let n = if t.ranged {
-            let rate = self.speed.load(Ordering::SeqCst);
-            // Pacing runs inside the response stream. Hold full chunk leases when
-            // uncapped so fast sockets never restart TCP Slow Start mid-chunk.
-            let quantum = if !enabled && budget.is_none() {
-                span
-            } else if rate == 0 {
-                let share = (available / t.threads.max(1)).max(WINDOW);
-                span.min((16 * WINDOW).min(share))
-            } else {
-                (rate as i64 / 8).clamp(1, WINDOW)
-            };
-            span.min(quantum).min(available)
-        } else {
-            span
-        };
-        sqlx::query(
-            "INSERT INTO leases(chunk_id,period_id,stop_byte,held,worker) VALUES(?,?,?,?,?)",
-        )
-        .bind(chunk)
-        .bind(period)
-        .bind(start + n)
-        .bind(if t.length.is_none() { 0 } else { n })
-        .bind(slot)
-        .execute(&mut *tx)
-        .await?;
-        t.stats.slots[slot as usize]
-            .protected
-            .store(start, Ordering::SeqCst);
-        t.stats.slots[slot as usize]
-            .limit
-            .store(start + n, Ordering::SeqCst);
+        let n = self.lease_quantum(t, enabled, budget, available, span);
+        Self::insert_lease(&mut tx, t, slot, period, chunk, start, end, n).await?;
         tx.commit().await?;
-        t.stats.slots[slot as usize]
-            .end
-            .store(end, Ordering::Relaxed);
         if pending.is_none() {
             t.stats.stolen.fetch_add(1, Ordering::Relaxed);
         }

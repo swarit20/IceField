@@ -70,7 +70,7 @@ fn req_builder() -> reqwest::ClientBuilder {
         .tcp_keepalive(Duration::from_secs(20))
         .http2_adaptive_window(true)
         .pool_idle_timeout(Duration::from_secs(60))
-        .pool_max_idle_per_host(64)
+        .pool_max_idle_per_host(128)
         .no_gzip()
         .no_brotli()
         .no_deflate()
@@ -92,7 +92,7 @@ fn build_primary(resolver: Resolver) -> Primary {
     Client::builder(TokioExecutor::new())
         .pool_timer(TokioTimer::new())
         .pool_idle_timeout(Duration::from_secs(30))
-        .pool_max_idle_per_host(64)
+        .pool_max_idle_per_host(128)
         .http1_max_buf_size(4 * 1024 * 1024)
         .build(tls)
 }

@@ -1828,3 +1828,367 @@ fn loopback_high_speed_benchmark() {
         let _ = std::fs::remove_dir_all(&dir);
     });
 }
+
+#[test]
+fn two_simultaneous_downloads_run_in_parallel_at_max_speed() {
+    use sha2::{Digest, Sha256};
+    use std::{
+        collections::HashMap,
+        io::Read,
+        sync::Mutex,
+    };
+
+    const FILE_SIZE: usize = 32 * 1024 * 1024; // 33_554_432 bytes per file (64 MiB total)
+
+    struct ActiveStreamGuard<'a>(&'a AtomicUsize);
+    impl Drop for ActiveStreamGuard<'_> {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    fn spawn_fast_range_server(
+        data: Arc<Vec<u8>>,
+        etag: &'static str,
+        epoch: std::time::Instant,
+        first_start_ns: Arc<AtomicU64>,
+        active_self: Arc<AtomicUsize>,
+        active_other: Arc<AtomicUsize>,
+        overlap_hits: Arc<AtomicUsize>,
+        stop: Arc<AtomicBool>,
+    ) -> std::net::SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                let bytes = data.clone();
+                let first_start_ns = first_start_ns.clone();
+                let active_self = active_self.clone();
+                let active_other = active_other.clone();
+                let overlap_hits = overlap_hits.clone();
+                std::thread::spawn(move || {
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_nodelay(true);
+                    let mut req_buf = Vec::new();
+                    let mut tmp = [0u8; 1024];
+                    while !req_buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                        let Ok(n) = stream.read(&mut tmp) else {
+                            return;
+                        };
+                        if n == 0 || req_buf.len() > 16384 {
+                            return;
+                        }
+                        req_buf.extend_from_slice(&tmp[..n]);
+                    }
+                    let req = String::from_utf8_lossy(&req_buf).to_ascii_lowercase();
+                    let head = req.starts_with("head ");
+                    let range = req
+                        .lines()
+                        .find_map(|l| l.strip_prefix("range: bytes="))
+                        .and_then(|s| s.split_once('-'));
+                    let (start, end) = range
+                        .map(|(a, b)| {
+                            let s = a.trim().parse::<usize>().unwrap();
+                            let e = if b.trim().is_empty() {
+                                bytes.len()
+                            } else {
+                                (b.trim().parse::<usize>().unwrap() + 1).min(bytes.len())
+                            };
+                            (s, e)
+                        })
+                        .unwrap_or((0, bytes.len()));
+                    let status = if range.is_some() {
+                        "206 Partial Content"
+                    } else {
+                        "200 OK"
+                    };
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\nConnection: close\r\nETag: {etag}\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\n",
+                        end - start
+                    );
+                    if range.is_some() {
+                        let _ = write!(
+                            stream,
+                            "Content-Range: bytes {start}-{}/{}\r\n",
+                            end - 1,
+                            bytes.len()
+                        );
+                    }
+                    let _ = write!(stream, "\r\n");
+                    if head {
+                        return;
+                    }
+                    // Skip recording probe Range: bytes=0-0 as transfer start/overlap.
+                    if end - start <= 1 {
+                        let _ = stream.write_all(&bytes[start..end]);
+                        return;
+                    }
+                    let elapsed_ns = epoch.elapsed().as_nanos().min(u64::MAX as u128 - 1) as u64;
+                    let _ = first_start_ns.compare_exchange(
+                        u64::MAX,
+                        elapsed_ns,
+                        Ordering::SeqCst,
+                        Ordering::SeqCst,
+                    );
+                    active_self.fetch_add(1, Ordering::SeqCst);
+                    let _guard = ActiveStreamGuard(&active_self);
+                    if active_other.load(Ordering::SeqCst) > 0 {
+                        overlap_hits.fetch_add(1, Ordering::SeqCst);
+                    }
+                    for pos in (start..end).step_by(256 * 1024) {
+                        let chunk_end = end.min(pos + 256 * 1024);
+                        if active_other.load(Ordering::Relaxed) > 0 {
+                            overlap_hits.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if stream.write_all(&bytes[pos..chunk_end]).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        addr
+    }
+
+    fn disk_sha256_hex(path: &Path) -> String {
+        let mut digest = Sha256::new();
+        let mut file = std::fs::File::open(path).unwrap();
+        let mut buf = vec![0u8; 1024 * 1024];
+        loop {
+            let n = file.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            digest.update(&buf[..n]);
+        }
+        format!("{:x}", digest.finalize())
+    }
+
+    fn telemetry_avg_peak_mb_s(
+        samples: &[(u64, u64)],
+        wall_secs: f64,
+        total_bytes: usize,
+    ) -> (f64, f64) {
+        let avg_mb_s = samples
+            .last()
+            .filter(|&&(ms, bytes)| ms > 0 && bytes > 0)
+            .map(|&(ms, bytes)| (bytes as f64 / 1e6) / (ms as f64 / 1000.0))
+            .unwrap_or_else(|| (total_bytes as f64 / 1e6) / wall_secs.max(0.000_001));
+        let mut peak_mb_s = 0.0f64;
+        let (mut prev_ms, mut prev_bytes) = (0u64, 0u64);
+        for &(ms, bytes) in samples {
+            if ms > prev_ms && bytes >= prev_bytes {
+                let dt_ms = ms - prev_ms;
+                let db = bytes - prev_bytes;
+                if dt_ms >= 20 {
+                    let rate = (db as f64 / 1e6) / (dt_ms as f64 / 1000.0);
+                    peak_mb_s = peak_mb_s.max(rate);
+                    prev_ms = ms;
+                    prev_bytes = bytes;
+                }
+            }
+        }
+        (avg_mb_s, peak_mb_s.max(avg_mb_s))
+    }
+
+    run(async {
+        let data_a: Arc<Vec<u8>> = Arc::new(
+            (0..FILE_SIZE)
+                .map(|i| ((i.wrapping_mul(31) ^ (i >> 8)) & 0xff) as u8)
+                .collect(),
+        );
+        let data_b: Arc<Vec<u8>> = Arc::new(
+            (0..FILE_SIZE)
+                .map(|i| ((i.wrapping_mul(73).wrapping_add(17) ^ (i >> 7)) & 0xff) as u8)
+                .collect(),
+        );
+        let expected_hex_a = format!("{:x}", Sha256::digest(&*data_a));
+        let expected_hex_b = format!("{:x}", Sha256::digest(&*data_b));
+        assert_ne!(expected_hex_a, expected_hex_b);
+
+        let epoch = std::time::Instant::now();
+        let stop = Arc::new(AtomicBool::new(false));
+        let start_a_ns = Arc::new(AtomicU64::new(u64::MAX));
+        let start_b_ns = Arc::new(AtomicU64::new(u64::MAX));
+        let active_a = Arc::new(AtomicUsize::new(0));
+        let active_b = Arc::new(AtomicUsize::new(0));
+        let overlap_hits = Arc::new(AtomicUsize::new(0));
+
+        let addr_a = spawn_fast_range_server(
+            data_a,
+            "\"parallel-a\"",
+            epoch,
+            start_a_ns.clone(),
+            active_a.clone(),
+            active_b.clone(),
+            overlap_hits.clone(),
+            stop.clone(),
+        );
+        let addr_b = spawn_fast_range_server(
+            data_b,
+            "\"parallel-b\"",
+            epoch,
+            start_b_ns.clone(),
+            active_b.clone(),
+            active_a.clone(),
+            overlap_hits.clone(),
+            stop.clone(),
+        );
+
+        let dir = std::env::temp_dir().join(format!(
+            "swiftfetch-parallel-2x32m-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut engine = Engine::open(storage::open(&dir.join("db")).await.unwrap(), |_| {})
+            .await
+            .unwrap();
+
+        let telemetry_samples: Arc<Mutex<HashMap<i64, Vec<(u64, u64)>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let sink_samples = telemetry_samples.clone();
+        engine.telemetry_sink = Arc::new(move |sample| {
+            sink_samples
+                .lock()
+                .unwrap()
+                .entry(sample.id)
+                .or_default()
+                .push((sample.elapsed_ms, sample.received));
+        });
+
+        let url_a = format!("http://{addr_a}/file-a.bin");
+        let url_b = format!("http://{addr_b}/file-b.bin");
+
+        let probe_a = engine.probe(&url_a, &Session::default()).await.unwrap();
+        let probe_b = engine.probe(&url_b, &Session::default()).await.unwrap();
+        assert_eq!(probe_a.length, Some(FILE_SIZE as i64));
+        assert_eq!(probe_b.length, Some(FILE_SIZE as i64));
+        assert!(probe_a.ranges && probe_b.ranges);
+
+        let id_a = engine
+            .create_prepared(
+                &url_a,
+                &dir,
+                "file-a.bin",
+                8,
+                None,
+                Session::default(),
+                &probe_a,
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let id_b = engine
+            .create_prepared(
+                &url_b,
+                &dir,
+                "file-b.bin",
+                8,
+                None,
+                Session::default(),
+                &probe_b,
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+
+        let (start_res_a, start_res_b) = tokio::join!(engine.start(id_a), engine.start(id_b));
+        start_res_a.unwrap();
+        start_res_b.unwrap();
+
+        let wait_done = |id: i64| {
+            let e = engine.clone();
+            async move {
+                while e.live.lock().await.contains_key(&id) {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                let done_ns = epoch.elapsed().as_nanos() as u64;
+                let entry = e
+                    .list()
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .find(|j| j.id == id)
+                    .unwrap();
+                (entry, done_ns)
+            }
+        };
+        let ((job_a, end_a_ns), (job_b, end_b_ns)) =
+            tokio::join!(wait_done(id_a), wait_done(id_b));
+
+        assert_eq!(job_a.status, "completed", "File A error: {:?}", job_a.error);
+        assert_eq!(job_b.status, "completed", "File B error: {:?}", job_b.error);
+
+        let path_a = dir.join("file-a.bin");
+        let path_b = dir.join("file-b.bin");
+        assert_eq!(std::fs::metadata(&path_a).unwrap().len(), FILE_SIZE as u64);
+        assert_eq!(std::fs::metadata(&path_b).unwrap().len(), FILE_SIZE as u64);
+        assert_eq!(disk_sha256_hex(&path_a), expected_hex_a);
+        assert_eq!(disk_sha256_hex(&path_b), expected_hex_b);
+
+        let sa = start_a_ns.load(Ordering::SeqCst);
+        let sb = start_b_ns.load(Ordering::SeqCst);
+        let overlap_count = overlap_hits.load(Ordering::SeqCst);
+        assert_ne!(sa, u64::MAX, "Server A never received a byte-range transfer");
+        assert_ne!(sb, u64::MAX, "Server B never received a byte-range transfer");
+        assert!(
+            sa < end_b_ns && sb < end_a_ns,
+            "Downloads did not overlap in time: start_a={sa}ns end_a={end_a_ns}ns start_b={sb}ns end_b={end_b_ns}ns"
+        );
+        assert!(
+            overlap_count > 0,
+            "Expected active stream overlap > 0 across Server A and Server B"
+        );
+
+        let start_a_ms = sa as f64 / 1_000_000.0;
+        let end_a_ms = end_a_ns as f64 / 1_000_000.0;
+        let start_b_ms = sb as f64 / 1_000_000.0;
+        let end_b_ms = end_b_ns as f64 / 1_000_000.0;
+        let overlap_ms = (end_a_ms.min(end_b_ms) - start_a_ms.max(start_b_ms)).max(0.0);
+
+        let samples_guard = telemetry_samples.lock().unwrap();
+        let samples_a = samples_guard.get(&id_a).map(Vec::as_slice).unwrap_or(&[]);
+        let samples_b = samples_guard.get(&id_b).map(Vec::as_slice).unwrap_or(&[]);
+        let (avg_a, peak_a) = telemetry_avg_peak_mb_s(
+            samples_a,
+            (end_a_ms - start_a_ms) / 1000.0,
+            FILE_SIZE,
+        );
+        let (avg_b, peak_b) = telemetry_avg_peak_mb_s(
+            samples_b,
+            (end_b_ms - start_b_ms) / 1000.0,
+            FILE_SIZE,
+        );
+        drop(samples_guard);
+
+        let combined_secs =
+            ((end_a_ms.max(end_b_ms) - start_a_ms.min(start_b_ms)) / 1000.0).max(0.000_001);
+        let combined_mb_s = (2 * FILE_SIZE) as f64 / 1e6 / combined_secs;
+
+        println!(
+            "2-File Parallel Throughput (2 x 32 MiB = 64 MiB): File A avg={:.2} MB/s peak={:.2} MB/s | File B avg={:.2} MB/s peak={:.2} MB/s | overlap={:.2} ms (active_stream_overlap_hits={}) | combined_parallel={:.2} MB/s",
+            avg_a, peak_a, avg_b, peak_b, overlap_ms, overlap_count, combined_mb_s
+        );
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = TcpStream::connect(addr_a);
+        let _ = TcpStream::connect(addr_b);
+        engine.db.close().await;
+        engine.checkpoints.close().await;
+        drop(engine);
+        let _ = std::fs::remove_dir_all(&dir);
+    });
+}

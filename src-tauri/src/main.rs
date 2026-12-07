@@ -167,7 +167,7 @@ fn main() {
                 Option::<std::time::Instant>::None,
                 std::collections::BTreeMap::new(),
             ));
-            let throttle = std::time::Duration::from_millis(200);
+            let throttle = std::time::Duration::from_millis(85);
             engine.telemetry_sink = std::sync::Arc::new(move |snapshot| {
                 use tauri::Emitter;
                 emitter.state::<packages::PackageRates>().observe(
@@ -214,6 +214,7 @@ fn main() {
             });
             tauri::async_runtime::block_on(dashboard::recover_completions(&pool))?;
             app.manage(dashboard::Pending::default());
+            app.manage(dashboard::PopupPinned::default());
             app.manage(engine.clone());
             app.manage(pool);
             tauri::async_runtime::spawn(packages::schedule(
@@ -330,6 +331,7 @@ fn main() {
             intake::accept_intake,
             intake::pick_save_folder,
             space::disk_space_warning,
+            space::set_default_save_folder,
             commands::transfers,
             commands::start_download,
             packages::preview_batch_urls,
@@ -350,6 +352,10 @@ fn main() {
             dashboard::dashboard,
             dashboard::clear_queue,
             dashboard::open_hud,
+            dashboard::popup_pinned_ids,
+            dashboard::dismiss_popup_item,
+            dashboard::clear_popup_pinned,
+            dashboard::resize_download_popup,
             dashboard::save_options,
             dashboard::tune,
             dashboard::cancel_transfer,

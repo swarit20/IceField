@@ -14,6 +14,7 @@ import {
   Film,
   LoaderCircle,
   Pause,
+  RotateCw,
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
@@ -375,6 +376,84 @@ export function SpeedControl({ d }: { d: Desk }) {
     </div>
   );
 }
+export function RefreshLinkButton({
+  onClick,
+  disabled = false,
+  label = "Refresh link",
+  refreshingLabel = "Refreshing…",
+  doneLabel = "Updated",
+  className = "",
+  title,
+}: {
+  onClick: () => void | Promise<unknown>;
+  disabled?: boolean;
+  label?: string;
+  refreshingLabel?: string;
+  doneLabel?: string;
+  className?: string;
+  title?: string;
+}) {
+  const [phase, setPhase] = useState<"idle" | "refreshing" | "done">("idle");
+  const doneTimerRef = useRef<number>();
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      window.clearTimeout(doneTimerRef.current);
+    };
+  }, []);
+
+  async function handleClick() {
+    if (disabled || phase === "refreshing") return;
+    window.clearTimeout(doneTimerRef.current);
+    setPhase("refreshing");
+    const minSpin = new Promise<void>((resolve) => {
+      window.setTimeout(resolve, 700);
+    });
+    try {
+      await Promise.all([Promise.resolve(onClick()), minSpin]);
+      if (!mountedRef.current) return;
+      setPhase("done");
+      doneTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setPhase("idle");
+      }, 900);
+    } catch {
+      if (mountedRef.current) setPhase("idle");
+    }
+  }
+
+  const displayLabel =
+    phase === "refreshing"
+      ? refreshingLabel
+      : phase === "done"
+        ? doneLabel
+        : label;
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      title={title}
+      data-phase={phase}
+      className={
+        "refresh-link-btn" +
+        (phase === "refreshing" ? " is-refreshing" : "") +
+        (phase === "done" ? " is-done" : "") +
+        (className ? " " + className : "")
+      }
+      onClick={() => void handleClick()}
+    >
+      <span className="refresh-link-sheen" aria-hidden="true" />
+      <RotateCw size={12} className="refresh-link-icon" aria-hidden="true" />
+      <span className="refresh-link-label" key={phase}>
+        {displayLabel}
+      </span>
+    </button>
+  );
+}
+
 export function JobActionDialog({
   d,
   j,
@@ -388,6 +467,14 @@ export function JobActionDialog({
 }) {
   const [deleteFile, setDeleteFile] = useState(false);
   const [incompatible, setIncompatible] = useState("");
+  const [refreshPhase, setRefreshPhase] = useState<"idle" | "refreshing" | "done">("idle");
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const finished = j.status === "completed" || j.status === "deleted_threat";
   return (
     <Dialog
@@ -445,21 +532,45 @@ export function JobActionDialog({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (refreshPhase === "refreshing") return;
             const url = String(new FormData(e.currentTarget).get("url"));
+            setRefreshPhase("refreshing");
+            const minSpin = new Promise<void>((resolve) => window.setTimeout(resolve, 700));
+            let succeeded = false;
             await d.run(async () => {
-                if (d.demo) { await d.action(j,"refresh",url); close(); return; }
-                const result=await invoke<{status:string;reason?:string;old_size?:number;new_size?:number}>("refresh_download_url",{downloadId:j.id,newUrl:url,forceRestart:!!incompatible});
-                if(result.status==="incompatible") {
-                  setIncompatible(result.reason ?? "The file differs.");return;
-                }
-                close();
+              if (d.demo) {
+                await Promise.all([d.action(j, "refresh", url), minSpin]);
+                succeeded = true;
+                return;
+              }
+              const [result] = await Promise.all([
+                invoke<{ status: string; reason?: string; old_size?: number; new_size?: number }>(
+                  "refresh_download_url",
+                  { downloadId: j.id, newUrl: url, forceRestart: !!incompatible },
+                ),
+                minSpin,
+              ]);
+              if (result.status === "incompatible") {
+                setIncompatible(result.reason ?? "The file differs.");
+                return;
+              }
+              succeeded = true;
             });
+            if (!mountedRef.current) return;
+            if (succeeded) {
+              setRefreshPhase("done");
+              window.setTimeout(() => {
+                if (mountedRef.current) close();
+              }, 260);
+            } else {
+              setRefreshPhase("idle");
+            }
           }}
         >
           <p>{j.display_name}</p>
           <label>
             Replacement URL
-            <input name="url" type="url" autoFocus required onChange={()=>setIncompatible("")} />
+            <input name="url" type="url" autoFocus required onChange={() => setIncompatible("")} />
           </label>
           <p>
             SignalField checks the file length and validator before reusing saved
@@ -467,9 +578,27 @@ export function JobActionDialog({
           </p>
           {incompatible && <p role="alert">{incompatible} Restarting discards saved progress.</p>}
           <div className="confirm-actions">
-            <JellyGlassButton type="button" onClick={close}>Cancel</JellyGlassButton>
-            <JellyGlassButton type="submit" variant="primary" className="primary3" disabled={d.busy}>
-              {incompatible ? "Restart from 0%" : "Verify and resume"}
+            <JellyGlassButton type="button" disabled={refreshPhase === "refreshing"} onClick={close}>Cancel</JellyGlassButton>
+            <JellyGlassButton
+              type="submit"
+              variant="primary"
+              className={
+                "primary3 refresh-submit-btn" +
+                (refreshPhase === "refreshing" ? " is-refreshing" : "") +
+                (refreshPhase === "done" ? " is-done" : "")
+              }
+              disabled={d.busy || refreshPhase === "refreshing"}
+            >
+              <RotateCw size={13} className="refresh-link-icon" aria-hidden="true" />
+              <span className="refresh-link-label" key={refreshPhase}>
+                {refreshPhase === "refreshing"
+                  ? "Refreshing…"
+                  : refreshPhase === "done"
+                    ? "Updated"
+                    : incompatible
+                      ? "Restart from 0%"
+                      : "Verify and resume"}
+              </span>
             </JellyGlassButton>
           </div>
         </form>

@@ -44,6 +44,7 @@ export function BandwidthWave({
   onSpeedTestSample,
   speedUnit = "mbps",
   onToggleSpeedUnit,
+  meshTuning,
   children,
 }: React.PropsWithChildren<BandwidthWaveProps>) {
   const visible = useWindowForeground();
@@ -314,6 +315,7 @@ export function BandwidthWave({
     onCancelSpeedTest: cancelSpeedTest,
     speedUnit,
     onToggleSpeedUnit,
+    meshTuning,
   };
 
   return (

@@ -285,7 +285,6 @@
 }
 .aero .intake-panel,
 .aero .desk-dialog,
-.aero .hud,
 .aero .notice,
 .aero .devtools > .devtools-drawer,
 .aero .devtools > .preset-gallery,
@@ -295,6 +294,18 @@
   box-shadow:
     var(--specular),
     0 6px 18px -8px #235f7c99;
+}
+.aero .hud {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--surface) 97%, var(--lg-rim-hi)) 0%,
+    color-mix(in srgb, var(--panel) 95%, transparent) 53%,
+    color-mix(in srgb, var(--midnight) 28%, var(--panel)) 100%
+  );
+  color: var(--text);
+  box-shadow:
+    var(--specular),
+    0 8px 22px -8px color-mix(in srgb, var(--midnight) 42%, transparent);
 }
 .aero .hud-title,
 .aero .intake-head {
@@ -491,4 +502,188 @@
   --rim: linear-gradient(128deg, rgba(254, 202, 202, 0.85) 4%, rgba(239, 68, 68, 0.56) 44%, rgba(220, 38, 38, 0.48) 76%, rgba(255, 255, 255, 0.72) 100%);
   --cobalt: #dc2626;
   --lg-prism-rose: rgba(239, 68, 68, 0.34);
+}
+
+/* Live Theme Presets (100% CSS custom properties + color-mix, zero hex/RGB literals) */
+.shell.aero[data-theme="aero"] {
+  color-scheme: light;
+}
+
+.shell.aero[data-theme="glacier"] {
+  --midnight: color-mix(in srgb, var(--cobalt) 22%, white);
+  --indigo: color-mix(in srgb, var(--cobalt) 10%, white);
+  --surface: color-mix(in srgb, color-mix(in srgb, white 86%, var(--cobalt) 14%) 84%, transparent);
+  --panel: color-mix(in srgb, color-mix(in srgb, white 80%, var(--cobalt) 20%) 88%, transparent);
+  --text: color-mix(in srgb, var(--cobalt) 42%, black);
+  --ice: color-mix(in srgb, var(--cobalt) 52%, black);
+  --label: color-mix(in srgb, var(--cobalt) 68%, black);
+  --muted: color-mix(in srgb, var(--cobalt) 40%, color-mix(in srgb, black 46%, white));
+  --line: color-mix(in srgb, var(--cobalt) 26%, transparent);
+  --soft: color-mix(in srgb, white 56%, transparent);
+  --rim: linear-gradient(
+    128deg,
+    color-mix(in srgb, white 96%, transparent) 4%,
+    color-mix(in srgb, var(--cobalt) 34%, white) 44%,
+    color-mix(in srgb, var(--cyan) 28%, white) 72%,
+    color-mix(in srgb, white 92%, transparent) 100%
+  );
+  --spark-start: var(--cobalt);
+  --spark-middle: color-mix(in srgb, var(--cobalt) 68%, white);
+  --spark-end: var(--cyan);
+  color-scheme: light;
+  background-color: var(--midnight);
+}
+
+.dashboard-window.aero[data-theme="glacier"] {
+  background:
+    radial-gradient(ellipse at 13% -21%, color-mix(in srgb, white 96%, transparent) 0 6%, transparent 50%),
+    radial-gradient(ellipse at 104% 25%, color-mix(in srgb, white 84%, var(--cobalt) 16%), transparent 44%),
+    linear-gradient(
+      144deg,
+      color-mix(in srgb, var(--cobalt) 38%, white) 0%,
+      color-mix(in srgb, var(--cobalt) 18%, white) 42%,
+      color-mix(in srgb, var(--cyan) 16%, white) 76%,
+      color-mix(in srgb, var(--cobalt) 24%, white) 100%
+    );
+}
+
+.shell.aero[data-theme="meadow"] {
+  --midnight: color-mix(in srgb, var(--uv) 24%, white);
+  --indigo: color-mix(in srgb, var(--uv) 11%, white);
+  --surface: color-mix(in srgb, color-mix(in srgb, white 84%, var(--uv) 16%) 84%, transparent);
+  --panel: color-mix(in srgb, color-mix(in srgb, white 78%, var(--uv) 22%) 88%, transparent);
+  --text: color-mix(in srgb, var(--uv) 28%, black);
+  --ice: color-mix(in srgb, var(--uv) 38%, black);
+  --label: color-mix(in srgb, var(--uv) 54%, black);
+  --muted: color-mix(in srgb, var(--uv) 34%, color-mix(in srgb, black 46%, white));
+  --line: color-mix(in srgb, var(--uv) 32%, transparent);
+  --soft: color-mix(in srgb, white 52%, transparent);
+  --rim: linear-gradient(
+    128deg,
+    color-mix(in srgb, white 96%, transparent) 4%,
+    color-mix(in srgb, var(--uv) 42%, white) 44%,
+    color-mix(in srgb, var(--fuchsia) 34%, white) 74%,
+    color-mix(in srgb, white 90%, transparent) 100%
+  );
+  --spark-start: var(--uv);
+  --spark-middle: var(--pink);
+  --spark-end: var(--fuchsia);
+  color-scheme: light;
+  background-color: var(--midnight);
+}
+
+.dashboard-window.aero[data-theme="meadow"] {
+  background:
+    radial-gradient(ellipse at 13% -21%, color-mix(in srgb, white 96%, transparent) 0 6%, transparent 50%),
+    radial-gradient(ellipse at 104% 25%, color-mix(in srgb, white 82%, var(--uv) 18%), transparent 44%),
+    linear-gradient(
+      144deg,
+      color-mix(in srgb, var(--pink) 28%, white) 0%,
+      color-mix(in srgb, var(--uv) 20%, white) 46%,
+      color-mix(in srgb, var(--fuchsia) 26%, white) 100%
+    );
+}
+
+.shell.aero[data-theme="midnight"] {
+  --midnight: color-mix(in srgb, var(--cobalt) 18%, black);
+  --indigo: color-mix(in srgb, var(--cobalt) 22%, black);
+  --surface: color-mix(in srgb, color-mix(in srgb, var(--cobalt) 22%, black) 88%, transparent);
+  --panel: color-mix(in srgb, color-mix(in srgb, var(--cobalt) 18%, black) 92%, transparent);
+  --text: color-mix(in srgb, white 92%, var(--cobalt) 8%);
+  --ice: color-mix(in srgb, white 84%, var(--cyan) 16%);
+  --label: color-mix(in srgb, white 64%, var(--cyan) 36%);
+  --muted: color-mix(in srgb, white 62%, var(--cobalt) 38%);
+  --line: color-mix(in srgb, white 18%, transparent);
+  --soft: color-mix(in srgb, white 10%, transparent);
+  --rim: linear-gradient(
+    128deg,
+    color-mix(in srgb, white 34%, transparent) 4%,
+    color-mix(in srgb, var(--cyan) 42%, transparent) 42%,
+    color-mix(in srgb, var(--cobalt) 36%, transparent) 72%,
+    color-mix(in srgb, white 24%, transparent) 100%
+  );
+  --specular: inset 0 1px 0 color-mix(in srgb, white 22%, transparent),
+    inset 0 -1px 1px color-mix(in srgb, black 44%, transparent);
+  --gloss-button: linear-gradient(
+    to bottom,
+    color-mix(in srgb, white 16%, transparent) 0%,
+    color-mix(in srgb, white 8%, transparent) 48%,
+    color-mix(in srgb, black 16%, transparent) 52%,
+    color-mix(in srgb, white 10%, transparent) 100%
+  );
+  --lg-clear-fill: color-mix(in srgb, white 10%, transparent);
+  --lg-clear-hover: color-mix(in srgb, white 18%, transparent);
+  --lg-rim-hi: color-mix(in srgb, white 28%, transparent);
+  --lg-rim-lo: color-mix(in srgb, black 36%, transparent);
+  --lg-rim-caustic: color-mix(in srgb, var(--cyan) 32%, transparent);
+  --spark-start: color-mix(in srgb, var(--cyan) 70%, white);
+  --spark-middle: color-mix(in srgb, var(--cobalt) 70%, white);
+  --spark-end: color-mix(in srgb, var(--pink) 76%, white);
+  color-scheme: dark;
+  border-color: var(--line);
+  background-color: var(--midnight);
+}
+
+.dashboard-window.aero[data-theme="midnight"] {
+  background:
+    radial-gradient(ellipse at 16% -12%, color-mix(in srgb, var(--cyan) 28%, transparent) 0%, transparent 48%),
+    radial-gradient(ellipse at 92% 18%, color-mix(in srgb, var(--cobalt) 26%, transparent) 0%, transparent 44%),
+    linear-gradient(
+      144deg,
+      color-mix(in srgb, var(--cobalt) 20%, black) 0%,
+      color-mix(in srgb, var(--cyan) 12%, black) 54%,
+      color-mix(in srgb, var(--cobalt) 14%, black) 100%
+    );
+}
+
+.shell.aero[data-theme="midnight"] .caustics {
+  opacity: 0.24;
+}
+
+.shell.aero[data-theme="midnight"] header.desktitle,
+.shell.aero[data-theme="midnight"] .rail,
+.shell.aero[data-theme="midnight"] .transfer,
+.shell.aero[data-theme="midnight"] .deskempty,
+.shell.aero[data-theme="midnight"] .command-strip,
+.shell.aero[data-theme="midnight"] .desksearch,
+.shell.aero[data-theme="midnight"] .disk-bar,
+.shell.aero[data-theme="midnight"] .mesh-lab {
+  background: linear-gradient(
+    152deg,
+    color-mix(in srgb, var(--surface) 94%, var(--lg-rim-hi)) 0%,
+    color-mix(in srgb, var(--panel) 90%, transparent) 100%
+  );
+  border-color: var(--line);
+  color: var(--text);
+  box-shadow:
+    var(--specular),
+    0 10px 24px -10px color-mix(in srgb, black 56%, transparent);
+}
+
+.shell.aero[data-theme="midnight"] .plain3,
+.shell.aero[data-theme="midnight"] .pills button,
+.shell.aero[data-theme="midnight"] .tool-icon,
+.shell.aero[data-theme="midnight"] .glass-icon-pill,
+.shell.aero[data-theme="midnight"] .row-primary,
+.shell.aero[data-theme="midnight"] .speed-control > button,
+.shell.aero[data-theme="midnight"] .show-more-pill,
+.shell.aero[data-theme="midnight"] .rail .chosen {
+  color: var(--text);
+  border-color: var(--line);
+}
+
+.shell.aero[data-theme="midnight"] .advanced,
+.shell.aero[data-theme="midnight"] .range-inspector,
+.shell.aero[data-theme="midnight"] .threadscroll,
+.shell.aero[data-theme="midnight"] .hud-form input:not([type="checkbox"]),
+.shell.aero[data-theme="midnight"] .hud-form select {
+  background: color-mix(in srgb, var(--panel) 84%, black);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.shell.aero[data-theme="midnight"] .tabs,
+.shell.aero[data-theme="midnight"] .threadscroll thead {
+  background: color-mix(in srgb, var(--surface) 88%, black);
+  color: var(--text);
 }

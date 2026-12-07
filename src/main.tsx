@@ -14,6 +14,7 @@ import {
   ChevronDown,
   CircleAlert,
   Clock3,
+  FlaskConical,
   FolderOpen,
   Gauge,
   Globe2,
@@ -41,10 +42,12 @@ import {
 import { afterPaint, desktop, windowAction } from "./platform";
 import {
   useDesk,
+  previewBuild,
   type Desk,
   type Job,
   type State,
   fmt,
+  fmtDiskFree,
   formatSpeedValue,
   speed,
   speedUnitLabel,
@@ -58,6 +61,7 @@ import {
   JobActionDialog,
   Liquid,
   MapBars,
+  RefreshLinkButton,
   Spark,
   SpeedControl,
   StatusGlyph,
@@ -96,6 +100,15 @@ import { BrowserConnection } from "./BrowserConnection";
 import { QueueOptions } from "./QueueOptions";
 import { JellyGlassButton } from "./components/JellyGlassButton";
 import { DropletLens } from "./components/DropletLens";
+import {
+  DEFAULT_MESH_LAB_SETTINGS,
+  type MeshLabSettings,
+} from "./components/fieldSettings";
+import { MeshLabPanel, type MeshSpeedPreset } from "./components/MeshLabPanel";
+import {
+  MultiPopupSimPanel,
+  type ThemeId,
+} from "./components/MultiPopupSimPanel";
 
 const states = [
   ["All", "all", Layers],
@@ -361,12 +374,29 @@ function Card({
         </div>
       </div>
 
-      {(j.status === "failed" || (showTools && (j.status === "paused" || (j.status === "active" && rate === 0)))) && (
-        <div className="errline">
-          {j.status === "failed" && <span>{j.error || "Network error"}</span>}
-          <button onClick={() => ask("refresh")}>Refresh link</button>
-        </div>
-      )}
+      {(() => {
+        const showErrRow =
+          j.status === "failed" ||
+          (showTools &&
+            (j.status === "paused" || (j.status === "active" && rate === 0)));
+        return (
+          <div
+            className={"smooth-reveal-row" + (showErrRow ? " is-open" : "")}
+            aria-hidden={!showErrRow}
+          >
+            <div className="smooth-reveal-inner">
+              {showErrRow && (
+                <div className="errline">
+                  {j.status === "failed" && (
+                    <span>{j.error || "Network error"}</span>
+                  )}
+                  <RefreshLinkButton onClick={() => ask("refresh")} />
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       <AnimatePresence initial={false}>
         {expanded && (
@@ -408,6 +438,14 @@ function Card({
 }
 
 const SIGNALFIELD_MODE_KEY = "swiftfetch_signalfield_mode";
+const THEME_KEY = "sf-theme";
+
+function parseTheme(value: string | null): ThemeId {
+  if (value === "glacier" || value === "meadow" || value === "midnight") {
+    return value;
+  }
+  return "aero";
+}
 
 function parseSignalFieldMode(value: string | null): SignalFieldMode {
   if (value === "2d" || value === "3d") return value;
@@ -454,9 +492,64 @@ function App() {
     [dragUrlOverlay, setDragUrlOverlay] = useState(false),
     [expanded, expand] = useState<number | null>(null),
     [narrow, menu] = useState(false),
-    [testHistory, setTestHistory] = useState<number[]>([]);
+    [testHistory, setTestHistory] = useState<number[]>([]),
+    [meshTuning, setMeshTuning] = useState<MeshLabSettings>(
+      DEFAULT_MESH_LAB_SETTINGS,
+    ),
+    [meshSpeedPreset, setMeshSpeedPreset] = useState<MeshSpeedPreset>("live"),
+    [meshOverrideBps, setMeshOverrideBps] = useState<number | null>(null),
+    [meshOverrideHistory, setMeshOverrideHistory] = useState<number[]>([]);
+
+  useEffect(() => {
+    if (!d.demo || meshSpeedPreset === "live") {
+      setMeshOverrideBps(null);
+      setMeshOverrideHistory([]);
+      return;
+    }
+    if (typeof meshSpeedPreset === "number") {
+      const bps = Math.max(0, Math.round(meshSpeedPreset * 1_000_000));
+      setMeshOverrideBps(bps);
+      setMeshOverrideHistory(Array.from({ length: 36 }, () => bps));
+      return;
+    }
+    const sampleBurst = (tSec: number) => {
+      const wave =
+        0.5 +
+        0.34 * Math.sin(tSec * 1.15) +
+        0.16 * Math.sin(tSec * 2.75 + 0.8);
+      const mbps = 8 + (45 - 8) * Math.max(0, Math.min(1, wave));
+      return Math.round(mbps * 1_000_000);
+    };
+    const nowSec = performance.now() / 1000;
+    const seeded = Array.from({ length: 36 }, (_, i) =>
+      sampleBurst(nowSec - (35 - i) * 0.25),
+    );
+    setMeshOverrideBps(seeded[seeded.length - 1]);
+    setMeshOverrideHistory(seeded);
+    const timer = window.setInterval(() => {
+      const next = sampleBurst(performance.now() / 1000);
+      setMeshOverrideBps(next);
+      setMeshOverrideHistory((prev) => [...prev.slice(-35), next]);
+    }, 220);
+    return () => window.clearInterval(timer);
+  }, [d.demo, meshSpeedPreset]);
   const searchRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
+  const [theme, setThemeState] = useState<ThemeId>(() => {
+    try {
+      return parseTheme(localStorage.getItem(THEME_KEY));
+    } catch {
+      return "aero";
+    }
+  });
+  const setTheme = (next: ThemeId) => {
+    setThemeState(next);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // Ignore storage restrictions
+    }
+  };
   const [sortOrder, setSortOrder] = useState<QueueSort>(readQueueSort);
   const params = new URLSearchParams(location.search);
   const completeId =
@@ -466,7 +559,19 @@ function App() {
     nativeIntake =
       desktop && new URLSearchParams(location.search).has("intake"),
     nativeHud = desktop && requested !== null,
+    singleHudId =
+      nativeHud && requested !== null && /^\d+$/.test(requested)
+        ? Number(requested)
+        : null,
+    focusParam = params.get("focus"),
+    initialFocusId =
+      focusParam !== null && /^\d+$/.test(focusParam)
+        ? Number(focusParam)
+        : null,
     hadJob = useRef(false);
+  const [pinnedIds, setPinnedIds] = useState<number[]>(() =>
+    initialFocusId !== null ? [initialFocusId] : [],
+  );
   const packageHudId = desktop && params.has("packageHud") ? Number(params.get("packageHud")) : null;
   const isDashboardView =
     completeId === null &&
@@ -632,10 +737,52 @@ function App() {
 
   const rate = active.reduce((sum, job) => partIds.has(job.id) ? sum : sum + d.rate(job.id), 0)
     + packages.reduce((sum, job) => sum + job.aggregate_speed_bps, 0);
-  const shownRate = testRateBps ?? rate;
-  const hudJob = jobs.find(
-    (j) => j.id === (nativeHud ? Number(requested) : d.previewHud),
-  );
+  const labRateBps = d.demo && meshOverrideBps !== null ? meshOverrideBps : null;
+  const shownRate = testRateBps ?? labRateBps ?? rate;
+
+  useEffect(() => {
+    if (!nativeHud || !desktop || singleHudId !== null) return;
+    let alive = true;
+    void invoke<number[]>("popup_pinned_ids")
+      .then((ids) => {
+        if (!alive || !Array.isArray(ids)) return;
+        setPinnedIds((prev) => Array.from(new Set([...prev, ...ids])));
+      })
+      .catch(() => {});
+    const stopFocus = listen<number>("download-popup-focus", ({ payload }) => {
+      if (!alive || typeof payload !== "number") return;
+      setPinnedIds((prev) =>
+        prev.includes(payload) ? prev : [...prev, payload],
+      );
+    }).catch(() => undefined);
+    return () => {
+      alive = false;
+      void stopFocus.then((stop) => stop?.());
+    };
+  }, [nativeHud, singleHudId]);
+
+  const popupJobs: Job[] = (() => {
+    if (singleHudId !== null) {
+      const found = jobs.find((j) => j.id === singleHudId);
+      return found ? [found] : [];
+    }
+    const pinnedSet = new Set<number>(
+      nativeHud ? pinnedIds : d.previewHud !== null ? [d.previewHud] : [],
+    );
+    return singleJobs
+      .filter((j) => {
+        if (j.status === "completed" || j.status === "deleted_threat") {
+          return false;
+        }
+        return (
+          j.status === "active" ||
+          j.status === "probing" ||
+          j.status === "verifying" ||
+          pinnedSet.has(j.id)
+        );
+      })
+      .sort((a, b) => (a.created_ms ?? 0) - (b.created_ms ?? 0) || a.id - b.id);
+  })();
 
   useEffect(() => {
     const cancel = afterPaint(() => {
@@ -660,6 +807,7 @@ function App() {
     const sync = (e: StorageEvent) => {
       if (e.key === SIGNALFIELD_MODE_KEY)
         setSignalFieldMode(parseSignalFieldMode(e.newValue));
+      if (e.key === THEME_KEY) setThemeState(parseTheme(e.newValue));
     };
     window.addEventListener("keydown", key);
     window.addEventListener("storage", sync);
@@ -671,9 +819,9 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (hudJob) hadJob.current = true;
+    if (popupJobs.length > 0) hadJob.current = true;
     else if (nativeHud && hadJob.current) windowAction("close").catch(() => {});
-  }, [hudJob, nativeHud]);
+  }, [popupJobs.length, nativeHud]);
 
 
   function toggleSignalFieldMode() {
@@ -791,6 +939,7 @@ function App() {
       <LiquidGlassFilter />
       <div
         data-foreground={foreground}
+        data-theme={theme}
         className={
           "shell desk aero" +
           (completeId !== null || settingsWindow
@@ -826,17 +975,20 @@ function App() {
             {hudPackage ? <PackageCard job={hudPackage} desk={d} floating /> : <p>{d.data.packages ? "Package is no longer in the queue." : "Loading package…"}</p>}
           </div>
         ) : nativeHud ? (
-          hudJob ? (
+          popupJobs.length > 0 ? (
             <Hud
               native
               d={d}
-              j={hudJob}
-              close={() => windowAction("close")}
+              jobs={popupJobs}
+              close={() => {
+                void invoke("clear_popup_pinned").catch(() => {});
+                void windowAction("close");
+              }}
             />
           ) : (
-            <div className="hud glass">
+            <div className="hud glass hud-loading">
               <p>{d.error || "Loading transfer…"}</p>
-              <button onClick={() => windowAction("close")}>Close</button>
+              <button className="plain3" onClick={() => windowAction("close")}>Close</button>
             </div>
           )
         ) : (
@@ -867,6 +1019,21 @@ function App() {
                 SignalField
               </div>
               <div className="head-right">
+                {previewBuild && (
+                  <JellyGlassButton
+                    className={"sim-toggle-pill" + (d.demo ? " is-active" : "")}
+                    aria-pressed={d.demo}
+                    title={
+                      d.demo
+                        ? "Simulation mode active — click to exit"
+                        : "Enter Simulation mode"
+                    }
+                    onClick={() => d.preview(!d.demo)}
+                  >
+                    <FlaskConical size={13} aria-hidden="true" />
+                    <span>Simulation</span>
+                  </JellyGlassButton>
+                )}
                 {desktop && (
                   <JellyGlassButton
                     variant="circle"
@@ -958,9 +1125,10 @@ function App() {
                   >
                     <HardDrive size={12} />
                     <span>
-                      {d.data.free === null
-                        ? "Disk space unavailable"
-                        : fmt(d.data.free) + " free"}
+                      {d.data.free_label ??
+                        (d.data.free === null
+                          ? "Disk space unavailable"
+                          : fmtDiskFree(d.data.free) + " free")}
                     </span>
                   </div>
                 </div>
@@ -1009,9 +1177,9 @@ function App() {
                 </div>
 
                   <BandwidthWave
-                    active={active.length > 0}
-                    rateBps={rate}
-                    samples={totalHistory}
+                    active={labRateBps !== null ? labRateBps > 0 : active.length > 0}
+                    rateBps={labRateBps ?? rate}
+                    samples={labRateBps !== null ? meshOverrideHistory : totalHistory}
                     mode={signalFieldMode}
                     capBps={u.speed_bps}
                     onSetCap={(bps) => void d.run(() => d.quota({ speed_bps: bps }))}
@@ -1021,6 +1189,7 @@ function App() {
                     onSpeedTestSample={recordSpeedTestSample}
                     speedUnit={d.speedUnit}
                     onToggleSpeedUnit={d.toggleSpeedUnit}
+                    meshTuning={meshTuning}
                   >
                     {signalFieldMode === "3d" && (
                       <div className="telemetry-overlay">
@@ -1047,6 +1216,24 @@ function App() {
                       </div>
                     )}
                   </BandwidthWave>
+
+                {d.demo && (
+                  <>
+                    <MeshLabPanel
+                      settings={meshTuning}
+                      onChange={setMeshTuning}
+                      speedPreset={meshSpeedPreset}
+                      onSpeedPresetChange={setMeshSpeedPreset}
+                      liveRateBps={shownRate}
+                    />
+                    <MultiPopupSimPanel
+                      d={d}
+                      popupCount={popupJobs.length}
+                      theme={theme}
+                      onThemeChange={setTheme}
+                    />
+                  </>
+                )}
 
                 <div className="command-strip glass lg-sticky-bar lg-refract-bar">
                   <form
@@ -1314,10 +1501,10 @@ function App() {
                 </div>
               </div>
             )}
-            {hudJob && (
+            {!nativeHud && d.popupOpen && popupJobs.length > 0 && (
               <Hud
                 d={d}
-                j={hudJob}
+                jobs={popupJobs}
                 close={() => d.setHud(null)}
               />
             )}
@@ -1335,7 +1522,7 @@ function App() {
                 s <button onClick={() => invoke("cancel_power")}>Cancel</button>
               </div>
             )}
-            {d.error && !hudJob && !popup && !batch && (
+            {d.error && !(d.popupOpen && popupJobs.length > 0) && !popup && !batch && (
               <div className="notice" role="alert">
                 {d.error}
                 <button onClick={() => d.alert("")}>Dismiss</button>

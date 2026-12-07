@@ -3,6 +3,7 @@ use std::{
     io,
     path::{Path, PathBuf},
 };
+use tauri::{Emitter, Manager};
 
 fn existing_folder(folder: &Path) -> Result<PathBuf> {
     ensure!(folder.is_absolute(), "Choose an absolute save folder.");
@@ -15,6 +16,126 @@ fn existing_folder(folder: &Path) -> Result<PathBuf> {
         }
     }
     anyhow::bail!("Cannot find the drive for the save folder.")
+}
+
+/// Walks `folder.ancestors()` to find the deepest existing directory or drive root
+/// and returns available bytes via `available()` (`GetDiskFreeSpaceExW` on Windows).
+pub fn available_for_save_dir(folder: &Path) -> io::Result<u64> {
+    if !folder.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Choose an absolute save folder.",
+        ));
+    }
+    for ancestor in folder.ancestors() {
+        match std::fs::metadata(ancestor) {
+            Ok(meta) if meta.is_dir() => return available(ancestor),
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "The save location must be a folder.",
+                ));
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        "Cannot find the drive for the save folder.",
+    ))
+}
+
+/// Formats free disk bytes using binary `1024` units matching Windows File Explorer.
+pub fn format_free_space_binary(bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = 1024 * KIB;
+    const GIB: u64 = 1024 * MIB;
+    const TIB: u64 = 1024 * GIB;
+    if bytes >= TIB {
+        format!("{:.2} TB free", bytes as f64 / TIB as f64)
+    } else if bytes >= GIB {
+        format!("{:.2} GB free", bytes as f64 / GIB as f64)
+    } else if bytes >= MIB {
+        format!("{:.1} MB free", bytes as f64 / MIB as f64)
+    } else if bytes >= KIB {
+        format!("{:.1} KB free", bytes as f64 / KIB as f64)
+    } else {
+        format!("{bytes} B free")
+    }
+}
+
+/// Returns the persisted default save folder if valid and absolute, otherwise `<Downloads>/SignalField`.
+pub async fn configured_save_dir(app: &tauri::AppHandle, db: &sqlx::SqlitePool) -> PathBuf {
+    if let Ok(Some(saved)) =
+        sqlx::query_scalar::<_, String>("SELECT value FROM app_preferences WHERE key='default_save_dir'")
+            .fetch_optional(db)
+            .await
+    {
+        let trimmed = saved.trim();
+        if !trimmed.is_empty() {
+            let path = PathBuf::from(trimmed);
+            if path.is_absolute() {
+                return path;
+            }
+        }
+    }
+    if let Ok(dir) = app.path().download_dir() {
+        return dir.join("SignalField");
+    }
+    if let Ok(home) = app.path().home_dir() {
+        return home.join("Downloads").join("SignalField");
+    }
+    std::env::temp_dir().join("SignalField")
+}
+
+/// Persists `default_save_dir` when `folder` is absolute and notifies open windows.
+pub async fn set_configured_save_dir(
+    app: &tauri::AppHandle,
+    db: &sqlx::SqlitePool,
+    folder: &Path,
+) {
+    if !folder.is_absolute() {
+        return;
+    }
+    let clean = crate::completion::shell_path(folder)
+        .ok()
+        .or_else(|| folder.to_str().map(str::to_owned));
+    let Some(raw) = clean.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    if sqlx::query(
+        "INSERT INTO app_preferences(key, value) VALUES('default_save_dir', ?)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    )
+    .bind(raw)
+    .execute(db)
+    .await
+    .is_ok()
+        && !app.webview_windows().is_empty()
+    {
+        let _ = app.emit("dashboard-changed", ());
+    }
+}
+
+#[tauri::command]
+pub async fn set_default_save_folder(
+    app: tauri::AppHandle,
+    e: tauri::State<'_, crate::engine::Engine>,
+    folder: String,
+) -> Result<(), String> {
+    let trimmed = folder.trim();
+    if trimmed.is_empty() {
+        return Err("Choose an absolute save folder.".into());
+    }
+    let path = PathBuf::from(trimmed);
+    let check_path = path.clone();
+    tokio::task::spawn_blocking(move || existing_folder(&check_path))
+        .await
+        .map_err(|err| err.to_string())?
+        .map_err(|err| format!("{err:#}"))?;
+    set_configured_save_dir(&app, &e.db, &path).await;
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -188,5 +309,27 @@ mod tests {
                 );
                 assert!(!folder.exists());
             });
+    }
+
+    #[test]
+    fn formats_binary_free_space_matching_windows_explorer() {
+        assert_eq!(format_free_space_binary(238_843_109_376), "222.44 GB free");
+        assert_eq!(format_free_space_binary(222_440_000_000), "207.16 GB free");
+        assert_eq!(format_free_space_binary(1_649_267_441_664), "1.50 TB free");
+        assert_eq!(format_free_space_binary(52_428_800), "50.0 MB free");
+        assert_eq!(format_free_space_binary(1_536), "1.5 KB free");
+        assert_eq!(format_free_space_binary(512), "512 B free");
+    }
+
+    #[test]
+    fn available_for_save_dir_walks_nonexistent_nested_subfolders() {
+        let nested = std::env::temp_dir()
+            .join(format!("swiftfetch-nonexistent-{}", std::process::id()))
+            .join("nested")
+            .join("deep");
+        assert!(!nested.exists());
+        let free = available_for_save_dir(&nested).unwrap();
+        assert!(free > 0);
+        assert!(!nested.exists());
     }
 }

@@ -1,7 +1,7 @@
 use super::{
     disk, http,
     pipeline::Writer,
-    quota::{Claim, Lease},
+    quota::{Claim, Lease, WaveClaim},
     telemetry::Controller,
     transport::Transport,
     Engine, Task,
@@ -112,20 +112,57 @@ impl Engine {
         let mut controller = Controller::new(cap);
         let mut launched = 0;
         let mut target = if t.adaptive { cap.min((cap / 2).max(8)) } else { cap };
-        let mut tick = Instant::now() + Duration::from_millis(200);
+        let host = origin.host_str().unwrap_or("");
+        let pool = self.hosts.pool(&self.db, host).await?;
+        let mut initial_work: Vec<Option<(tokio::sync::OwnedSemaphorePermit, Lease)>> =
+            (0..target).map(|_| None).collect();
+        let mut tick = Instant::now() + Duration::from_millis(85);
         let mut error = None;
         let mut limited = false;
+        if !stop.load(Ordering::Relaxed) {
+            let mut initial_permits = Vec::with_capacity(target);
+            while initial_permits.len() < target {
+                let Ok(permit) = pool.clone().try_acquire_owned() else {
+                    break;
+                };
+                initial_permits.push(permit);
+            }
+            if !initial_permits.is_empty() {
+                match self.claim_wave(&t, initial_permits.len()).await {
+                    Ok(WaveClaim::Work(leases)) => {
+                        for ((slot, lease), permit) in
+                            leases.into_iter().zip(initial_permits.into_iter())
+                        {
+                            if let Some(cell) = initial_work.get_mut(slot as usize) {
+                                *cell = Some((permit, lease));
+                            }
+                        }
+                    }
+                    Ok(WaveClaim::Limit) => {
+                        limited = true;
+                        stop.store(true, Ordering::SeqCst);
+                    }
+                    Ok(WaveClaim::Empty) => {}
+                    Err(e) => {
+                        error = Some(e);
+                        stop.store(true, Ordering::SeqCst);
+                    }
+                }
+            }
+        }
         loop {
             while launched < target && !stop.load(Ordering::Relaxed) {
                 let slot = launched;
                 launched += 1;
-                let (e, t, s, w, addresses, origin) = (
+                let initial = initial_work.get_mut(slot).and_then(Option::take);
+                let (e, t, s, w, addresses, origin, pool) = (
                     self.clone(),
                     t.clone(),
                     stop.clone(),
                     writer.clone(),
                     edges.clone(),
                     origin.clone(),
+                    pool.clone(),
                 );
                 workers.spawn(async move {
                     let peers: &[SocketAddr] = addresses.get().map(Vec::as_slice).unwrap_or(&[]);
@@ -136,9 +173,17 @@ impl Engine {
                         w,
                         origin.host_str().unwrap_or(""),
                         peers,
+                        pool,
+                        initial,
                     )
                     .await
                 });
+            }
+            if stop.load(Ordering::Relaxed) && initial_work.iter().any(Option::is_some) {
+                for (permit, lease) in initial_work.iter_mut().filter_map(Option::take) {
+                    drop(permit);
+                    let _ = self.release_unused_lease(lease.chunk).await;
+                }
             }
             if workers.is_empty() {
                 break;
@@ -163,7 +208,7 @@ impl Engine {
                     self.speed.load(Ordering::Relaxed) > 0,
                 );
                 (self.telemetry_sink)(&t.stats.snapshot(t.id));
-                tick = Instant::now() + Duration::from_millis(200);
+                tick = Instant::now() + Duration::from_millis(85);
             }
             let Ok(Some(r)) = tokio::time::timeout_at(tick, workers.join_next()).await else {
                 continue;
@@ -200,10 +245,13 @@ impl Engine {
         if pending > 0 {
             return Ok(if limited { "quota_paused" } else { "paused" });
         }
-        sqlx::query("UPDATE downloads SET status='verifying' WHERE id=?")
-            .bind(t.id)
-            .execute(&self.db)
-            .await?;
+        {
+            let _gate = self.gate.lock().await;
+            sqlx::query("UPDATE downloads SET status='verifying' WHERE id=?")
+                .bind(t.id)
+                .execute(&self.db)
+                .await?;
+        }
         let expected: String = sqlx::query_scalar("SELECT expected_hash FROM downloads WHERE id=?")
             .bind(t.id)
             .fetch_one(&self.db)
@@ -220,6 +268,15 @@ impl Engine {
         .await??;
         Ok("completed")
     }
+    async fn release_unused_lease(&self, chunk: i64) -> Result<()> {
+        let _guard = self.gate.lock().await;
+        sqlx::query("DELETE FROM leases WHERE chunk_id=?")
+            .bind(chunk)
+            .execute(&self.db)
+            .await?;
+        Ok(())
+    }
+    #[allow(clippy::too_many_arguments)]
     async fn worker(
         &self,
         t: &Task,
@@ -228,8 +285,9 @@ impl Engine {
         writer: Writer,
         host: &str,
         edges: &[SocketAddr],
+        pool: Arc<tokio::sync::Semaphore>,
+        mut initial_work: Option<(tokio::sync::OwnedSemaphorePermit, Lease)>,
     ) -> Result<Step> {
-        let pool = self.hosts.pool(&self.db, host).await?;
         let mut tries = 0;
         let new_client = |generation: usize, list_override: Option<Vec<SocketAddr>>| {
             let mut list = list_override.unwrap_or_else(|| edges.to_vec());
@@ -249,22 +307,36 @@ impl Engine {
         let mut recycles = 0;
         loop {
             if stop.load(Ordering::SeqCst) {
+                if let Some((permit, lease)) = initial_work.take() {
+                    drop(permit);
+                    let _ = self.release_unused_lease(lease.chunk).await;
+                }
                 return Ok(Step::Paused);
             }
-            let acquire = pool.clone().acquire_owned();
-            tokio::pin!(acquire);
-            let _permit = loop {
-                if stop.load(Ordering::Relaxed) {return Ok(Step::Paused);}
-                if let Ok(permit) = timeout(Duration::from_millis(150), &mut acquire).await {break permit?;}
-            };
-            let lease = match self.claim(t, slot).await? {
-                Claim::Done => return Ok(Step::Done),
-                Claim::Limit => return Ok(Step::Limit),
-                Claim::Wait => {
-                    sleep(Duration::from_millis(40)).await;
-                    continue;
-                }
-                Claim::Work(l) => l,
+            let (_permit, lease) = if let Some((permit, lease)) = initial_work.take() {
+                (permit, lease)
+            } else {
+                let acquire = pool.clone().acquire_owned();
+                tokio::pin!(acquire);
+                let permit = loop {
+                    if stop.load(Ordering::Relaxed) {
+                        return Ok(Step::Paused);
+                    }
+                    if let Ok(permit) = timeout(Duration::from_millis(150), &mut acquire).await {
+                        break permit?;
+                    }
+                };
+                let lease = match self.claim(t, slot).await? {
+                    Claim::Done => return Ok(Step::Done),
+                    Claim::Limit => return Ok(Step::Limit),
+                    Claim::Wait => {
+                        drop(permit);
+                        sleep(Duration::from_millis(40)).await;
+                        continue;
+                    }
+                    Claim::Work(l) => l,
+                };
+                (permit, lease)
             };
             let mut uncommitted = 0;
             let outcome = self
@@ -496,8 +568,10 @@ impl Engine {
         }
         {
             let db = self.checkpoints.clone();
+            let gate = self.gate.clone();
             let chunk = l.chunk;
             tokio::spawn(async move {
+                let _gate = gate.lock().await;
                 let _ = sqlx::query("UPDATE leases SET receiving=1 WHERE chunk_id=?")
                     .bind(chunk)
                     .execute(&db)

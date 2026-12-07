@@ -693,7 +693,13 @@ export function NewDownload({
                             const dir = await invoke<string | null>(
                               "pick_save_folder",
                             );
-                            if (dir) { setFolder(dir); report(""); }
+                            if (dir) {
+                              setFolder(dir);
+                              report("");
+                              if (desktop) {
+                                void invoke("set_default_save_folder", { folder: dir }).catch(() => {});
+                              }
+                            }
                           } catch (e) {
                             report(String(e));
                           }

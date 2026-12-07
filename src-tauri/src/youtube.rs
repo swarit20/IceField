@@ -1088,11 +1088,8 @@ pub async fn probe_youtube_media(app: AppHandle, url: String) -> Result<YouTubeP
     tauri::async_runtime::spawn(async move {
         let _ = ensure_sidecar(&prefetch_app, "ffmpeg").await;
     });
-    let default_dir = app
-        .path()
-        .download_dir()
-        .map_err(|e| e.to_string())?
-        .join("SignalField")
+    let default_dir = crate::space::configured_save_dir(&app, &app.state::<Engine>().db)
+        .await
         .to_string_lossy()
         .into_owned();
 
@@ -1772,10 +1769,7 @@ pub async fn enqueue_youtube_download(
 
     let raw_folder = request.output_dir.trim();
     let folder_input = if raw_folder.is_empty() {
-        app.path()
-            .download_dir()
-            .map_err(|err| err.to_string())?
-            .join("SignalField")
+        crate::space::configured_save_dir(&app, &e.db).await
     } else {
         let p = PathBuf::from(raw_folder);
         if !p.is_absolute() {
@@ -1881,6 +1875,9 @@ pub async fn enqueue_youtube_download(
         return Err(err.to_string());
     }
 
+    if folder_input.is_absolute() {
+        crate::space::set_configured_save_dir(&app, &e.db, &folder_input).await;
+    }
     let _ = app.emit("dashboard-changed", id);
 
     let (mut cancel_rx, done_guard) = yt.register(id).await;

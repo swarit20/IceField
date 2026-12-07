@@ -113,7 +113,7 @@ pub async fn silent_capture(app:&tauri::AppHandle, offer:&Offer)->Result<(),Stri
     };
     check_browser_file(offer,&probe)?;
     let name=if crate::engine::valid_name(&offer.filename) {offer.filename.clone()} else {probe.name.clone()};
-    let request=Request {url,name,folder:app.path().download_dir().map_err(|e|e.to_string())?.join("SignalField"),category:"Auto".into(),connections:8,queued:false,size:probe.length,budget:None,sha256:None};
+    let request=Request {url,name,folder:crate::space::configured_save_dir(app,&engine.db).await,category:"Auto".into(),connections:8,queued:false,size:probe.length,budget:None,sha256:None};
     let result=intake::submit(&engine,&request,&probe,session.clone(),"check",None).await.map_err(|e|e.to_string())?;
     if let Outcome::Duplicate{collision}=result {
         let result=intake::submit(&engine,&request,&probe,session,"number",Some(&collision)).await.map_err(|e|e.to_string())?;
@@ -190,12 +190,12 @@ pub struct Seed {
     folder: PathBuf,
 }
 #[tauri::command]
-pub fn intake_seed(window: WebviewWindow, drafts: State<Drafts>) -> Result<Seed, String> {
-    let folder = window
-        .path()
-        .download_dir()
-        .map_err(|e| e.to_string())?
-        .join("SignalField");
+pub async fn intake_seed(
+    window: WebviewWindow,
+    e: State<'_, Engine>,
+    drafts: State<'_, Drafts>,
+) -> Result<Seed, String> {
+    let folder = crate::space::configured_save_dir(window.app_handle(), &e.db).await;
     let map = drafts.windows.lock().unwrap();
     let draft = map
         .get(window.label())
@@ -380,6 +380,9 @@ pub async fn accept_intake(
         .await
         .map_err(|e| format!("{e:#}"))? };
     if let Outcome::Accepted { id, started } = result {
+        if !choice.starts_with("package:") && request.folder.is_absolute() {
+            crate::space::set_configured_save_dir(window.app_handle(), &e.db, &request.folder).await;
+        }
         if let Some(d) = drafts.windows.lock().unwrap().get_mut(window.label()) {
             d.accepted = Some((id, started));
             if let Some(tx) = d.browser.take() {

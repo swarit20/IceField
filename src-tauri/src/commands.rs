@@ -3,7 +3,7 @@ use crate::engine::{
     quota::{Policy, Usage},
     Engine, Entry,
 };
-use tauri::{Manager, State};
+use tauri::State;
 fn is_allowed_external_page(url: &reqwest::Url) -> bool {
     url.scheme() == "https"
         && (crate::updates::is_repo_release_url(url) || crate::resolvers::is_landing_link(url.as_str()))
@@ -38,11 +38,7 @@ pub async fn start_download(
     budget: Option<i64>,
 ) -> Result<i64, String> {
     use crate::engine::intake::{submit, Outcome, Request};
-    let folder = app
-        .path()
-        .download_dir()
-        .map_err(|e| e.to_string())?
-        .join("SignalField");
+    let folder = crate::space::configured_save_dir(&app, &e.db).await;
     let session = Session::default();
     let probe = e.probe(&url, &session).await.map_err(report)?;
     let request = Request {

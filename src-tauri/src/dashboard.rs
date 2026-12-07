@@ -68,6 +68,9 @@ pub struct Countdown {
 }
 #[derive(Default)]
 pub struct Pending(Mutex<Option<Countdown>>);
+pub const DOWNLOAD_POPUP_LABEL: &str = "download-popup";
+#[derive(Default)]
+pub struct PopupPinned(pub std::sync::Mutex<std::collections::BTreeSet<i64>>);
 #[derive(Serialize)]
 pub struct Snapshot {
     packages: Vec<crate::packages::DownloadPackage>,
@@ -75,6 +78,8 @@ pub struct Snapshot {
     segments: Vec<Segment>,
     usage: crate::engine::quota::Usage,
     free: Option<u64>,
+    free_label: Option<String>,
+    save_dir: Option<String>,
     countdown: Option<Countdown>,
 }
 fn millis() -> u64 {
@@ -105,7 +110,10 @@ pub async fn dashboard(
     }.map_err(err)?;
     let packages = if download_id.is_some() { Vec::new() } else { crate::packages::snapshot(&mut tx, &app.state::<crate::packages::PackageRates>()).await.map_err(err)? };
     tx.commit().await.map_err(err)?;
-    let free = app.path().download_dir().ok().and_then(|p| crate::space::available(&p).ok());
+    let save_dir_path = crate::space::configured_save_dir(&app, &e.db).await;
+    let free = crate::space::available_for_save_dir(&save_dir_path).ok();
+    let free_label = free.map(crate::space::format_free_space_binary);
+    let save_dir = Some(save_dir_path.to_string_lossy().into_owned());
     let usage = e.usage().await.map_err(err)?;
     let countdown = pending.0.lock().unwrap().clone();
     Ok(Snapshot {
@@ -114,6 +122,8 @@ pub async fn dashboard(
         segments,
         usage,
         free,
+        free_label,
+        save_dir,
         countdown,
     })
 }
@@ -129,17 +139,108 @@ pub async fn clear_queue(e: State<'_, Engine>) -> Reply<()> {
 
 #[tauri::command]
 pub async fn open_hud(app: tauri::AppHandle, id: i64) -> Reply<()> {
-    hud_window(app, format!("hud-{id}"), format!("index.html?hud={id}"))
+    use tauri::Emitter;
+    app.state::<PopupPinned>().0.lock().unwrap().insert(id);
+    let _ = app.emit("download-popup-focus", id);
+    let _ = app.emit("dashboard-changed", ());
+    if let Some(w) = app.get_webview_window(DOWNLOAD_POPUP_LABEL) {
+        if !w.is_visible().unwrap_or(false) {
+            w.show().map_err(err)?;
+        }
+        w.unminimize().map_err(err)?;
+        return w.set_focus().map_err(err);
+    }
+    hud_window(
+        app,
+        DOWNLOAD_POPUP_LABEL.to_string(),
+        format!("index.html?hud=active&focus={id}"),
+    )
+}
+
+#[tauri::command]
+pub fn popup_pinned_ids(pinned: State<'_, PopupPinned>) -> Vec<i64> {
+    pinned.0.lock().unwrap().iter().copied().collect()
+}
+
+#[tauri::command]
+pub fn dismiss_popup_item(pinned: State<'_, PopupPinned>, id: i64) {
+    pinned.0.lock().unwrap().remove(&id);
+}
+
+#[tauri::command]
+pub fn clear_popup_pinned(pinned: State<'_, PopupPinned>) {
+    pinned.0.lock().unwrap().clear();
+}
+
+#[tauri::command]
+pub fn resize_download_popup(window: tauri::WebviewWindow, width: f64, height: f64) -> Reply<()> {
+    if !width.is_finite() || !height.is_finite() {
+        return Err("Invalid popup size".into());
+    }
+    let monitor = match window.current_monitor().map_err(err)? {
+        Some(m) => Some(m),
+        None => window.primary_monitor().map_err(err)?,
+    };
+    let Some(monitor) = monitor else {
+        let target_h = height.ceil().clamp(52.0, 720.0);
+        let target_w = width.ceil().clamp(175.0, 1280.0);
+        return window
+            .set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+                target_w, target_h,
+            )))
+            .map_err(err);
+    };
+    let scale = monitor.scale_factor().max(0.5);
+    let area = monitor.work_area();
+    let work_x = area.position.x as f64 / scale;
+    let work_y = area.position.y as f64 / scale;
+    let work_w = area.size.width as f64 / scale;
+    let work_h = area.size.height as f64 / scale;
+    let max_h = (work_h * 0.75).max(220.0);
+    let target_h = height.ceil().clamp(52.0, max_h);
+    let target_w = width.ceil().clamp(175.0, (work_w - 16.0).max(188.0));
+    let outer = window.outer_position().map_err(err)?;
+    let pos_x = outer.x as f64 / scale;
+    let pos_y = outer.y as f64 / scale;
+    window
+        .set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+            target_w, target_h,
+        )))
+        .map_err(err)?;
+    let overflow_right = pos_x + target_w > work_x + work_w - 8.0;
+    let overflow_bottom = pos_y + target_h > work_y + work_h - 8.0;
+    if overflow_right || overflow_bottom {
+        let new_x = if overflow_right {
+            (work_x + work_w - 8.0 - target_w).max(work_x + 8.0)
+        } else {
+            pos_x
+        };
+        let new_y = if overflow_bottom {
+            (work_y + work_h - 8.0 - target_h).max(work_y + 8.0)
+        } else {
+            pos_y
+        };
+        window
+            .set_position(tauri::Position::Logical(tauri::LogicalPosition::new(
+                new_x, new_y,
+            )))
+            .map_err(err)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn hud_window(app: tauri::AppHandle, label: String, route: String) -> Reply<()> {
     if let Some(w) = app.get_webview_window(&label) {
-        w.show().map_err(err)?;
+        if !w.is_visible().unwrap_or(false) {
+            w.show().map_err(err)?;
+        }
         w.unminimize().map_err(err)?;
         return w.set_focus().map_err(err);
     }
     let (width, height) = if label.starts_with("hud-package-") {
         (440., 360.)
+    } else if label == DOWNLOAD_POPUP_LABEL {
+        (388., 235.)
     } else {
         (380., 235.)
     };
@@ -297,22 +398,32 @@ pub async fn tune(
 }
 #[tauri::command]
 pub async fn cancel_transfer(
+    app: tauri::AppHandle,
     e: State<'_, Engine>,
     yt: State<'_, crate::youtube::YoutubeState>,
     id: i64,
 ) -> Reply<()> {
-    remove_transfer(e, yt, id, Some(false)).await
+    remove_transfer(app, e, yt, id, Some(false)).await
 }
 #[tauri::command]
 pub async fn remove_transfer(
+    app: tauri::AppHandle,
     e: State<'_, Engine>,
     yt: State<'_, crate::youtube::YoutubeState>,
     id: i64,
     delete_file: Option<bool>,
 ) -> Reply<()> {
     yt.cancel(id).await;
-    let _control = e.control.lock().await;
-    remove_transfer_locked(&e, id, delete_file.unwrap_or(false)).await
+    {
+        let _control = e.control.lock().await;
+        remove_transfer_locked(&e, id, delete_file.unwrap_or(false)).await?;
+    }
+    app.state::<PopupPinned>().0.lock().unwrap().remove(&id);
+    if !app.webview_windows().is_empty() {
+        use tauri::Emitter;
+        let _ = app.emit("dashboard-changed", ());
+    }
+    Ok(())
 }
 
 pub(crate) async fn remove_transfer_locked(e: &Engine, id: i64, delete_file: bool) -> Reply<()> {
@@ -367,7 +478,10 @@ pub async fn finished_file(
         if !folder {
             return Err("This transfer has not completed yet.".into());
         }
-        if window.label() != "main" && window.label() != format!("hud-{id}") {
+        if window.label() != "main"
+            && window.label() != DOWNLOAD_POPUP_LABEL
+            && window.label() != format!("hud-{id}")
+        {
             return Err("This window belongs to another download.".into());
         }
         use tauri_plugin_opener::OpenerExt;
@@ -407,7 +521,9 @@ pub async fn finished_file(
 }
 #[tauri::command]
 pub fn acknowledge_power(window: tauri::WebviewWindow, pending: State<Pending>, id: i64) {
-    if (window.label() != format!("hud-{id}") && window.label() != format!("complete-{id}"))
+    if (window.label() != DOWNLOAD_POPUP_LABEL
+        && window.label() != format!("hud-{id}")
+        && window.label() != format!("complete-{id}"))
         || !window.is_visible().unwrap_or(false)
     {
         return;
@@ -546,13 +662,49 @@ async fn on_completion(app: &tauri::AppHandle, e: &Engine, id: i64, recovered: b
     ).bind(id).fetch_one(&e.db).await?;
     let path = PathBuf::from(&file);
     let config = crate::antivirus::settings(&e.db).await?;
+    let remaining_pinned: Vec<i64> = {
+        let state = app.state::<PopupPinned>();
+        let mut pinned = state.0.lock().unwrap();
+        pinned.remove(&id);
+        pinned.iter().copied().collect()
+    };
+    let remaining_active: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM downloads d WHERE d.id != ? AND d.status IN ('active', 'probing', 'verifying') AND NOT EXISTS (SELECT 1 FROM package_parts pp WHERE pp.download_id = d.id)"
+    )
+    .bind(id)
+    .fetch_one(&e.db)
+    .await?;
+    let mut has_pinned_unfinished = false;
+    if !remaining_pinned.is_empty() {
+        let placeholders = vec!["?"; remaining_pinned.len()].join(",");
+        let sql = format!(
+            "SELECT EXISTS(SELECT 1 FROM downloads WHERE id IN ({placeholders}) AND status NOT IN ('completed', 'deleted_threat'))"
+        );
+        let mut query = sqlx::query_scalar::<_, bool>(&sql);
+        for pinned_id in &remaining_pinned {
+            query = query.bind(pinned_id);
+        }
+        has_pinned_unfinished = query.fetch_one(&e.db).await?;
+    }
+    if !app.webview_windows().is_empty() {
+        use tauri::Emitter;
+        let _ = app.emit("dashboard-changed", ());
+    }
     // WebView2 creation can be slow during a cold start. The scanner must
     // make progress even if the window manager or renderer is unavailable.
     let ui = app.clone();
     let close_hud = config.close_hud;
+    let should_close_popup = close_hud && remaining_active == 0 && !has_pinned_unfinished;
     let show_popup = config.show_popup;
     let transition = tokio::task::spawn_blocking(move || {
         if close_hud {
+            if should_close_popup {
+                if let Some(w) = ui.get_webview_window(DOWNLOAD_POPUP_LABEL) {
+                    if let Err(error) = w.close() {
+                        notify(&ui, &error.to_string());
+                    }
+                }
+            }
             if let Some(w) = ui.get_webview_window(&format!("hud-{id}")) {
                 if let Err(error) = w.close() {
                     notify(&ui, &error.to_string());
@@ -669,8 +821,14 @@ async fn process_completions(app: &tauri::AppHandle, e: &Engine) -> Result<()> {
         }
     };
     if let Some(action) = due {
-        let visible = ["hud", "complete"].iter().any(|prefix| {
-            app.get_webview_window(&format!("{prefix}-{}", action.id))
+        let visible = [
+            DOWNLOAD_POPUP_LABEL.to_string(),
+            format!("hud-{}", action.id),
+            format!("complete-{}", action.id),
+        ]
+        .iter()
+        .any(|label| {
+            app.get_webview_window(label)
                 .is_some_and(|w| w.is_visible().unwrap_or(false))
         });
         if visible {

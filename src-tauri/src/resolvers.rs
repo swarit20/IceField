@@ -12,7 +12,7 @@ pub const LANDING_PAGE: &str = "Host returned a webpage instead of a file (needs
 pub const HOST_BLOCKED: &str = "Host blocked automated request (HTTP 403) — click download in browser to capture via extension or use direct dl. links";
 
 const AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const FAST_LINK: &str = r#"(?i)["']((?:(?:https:)?//(?:dl\.)?fuckingfast\.(?:co|net))?/dl/[^\s"'<>\\)]+)["']"#;
+const FAST_LINK: &str = r#"(?i)(?:href\s*=\s*["'`]?|["'`])((?:(?:https:)?//(?:dl\.fuckingfast\.(?:co|net)/|fuckingfast\.(?:co|net)/dl/)|/dl/)[^\s"'`<>\\)]+)"#;
 static FAST: LazyLock<Regex> = LazyLock::new(|| Regex::new(FAST_LINK).unwrap());
 static POST_ACTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\s+hx-post\s*=\s*["']([^"']+)["']"#).unwrap());
 static ANCHOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<a\b[^>]*>"#).unwrap());
@@ -76,7 +76,7 @@ pub(crate) fn is_landing_link(raw: &str) -> bool {
     Url::parse(raw).ok().is_some_and(|url| landing(&url).is_some())
 }
 
-fn host_family(url:&Url)->Option<&'static str> {
+pub(crate) fn host_family(url:&Url)->Option<&'static str> {
     let host=url.host_str()?;
     [
         "fuckingfast.co", "fuckingfast.net", "datanodes.to","filekeeper.net","mediafire.com", "pixeldrain.com", "dropbox.com", "dropboxusercontent.com", "gofile.io"
@@ -104,25 +104,45 @@ impl std::fmt::Display for ResolverError {
     }
 }
 impl std::error::Error for ResolverError {}
-fn challenged(html:&[u8])->bool {
-    let text=String::from_utf8_lossy(html).to_ascii_lowercase();
-    ["cf-chl-", "/cdn-cgi/challenge-platform/", "cf-turnstile"].iter().any(|s|text.contains(s))
+pub(crate) fn is_active_challenge(html: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(html).to_ascii_lowercase();
+    [
+        "cf-turnstile",
+        "_cf_chl_opt",
+        "cf-chl-",
+        "<title>just a moment",
+        "id=\"challenge-error-title\"",
+        "id='challenge-error-title'",
+        "id=\"challenge-running\"",
+        "id='challenge-running'",
+        "g-recaptcha",
+        "h-captcha",
+        "/cdn-cgi/challenge-platform/",
+    ]
+    .iter()
+    .any(|marker| text.contains(marker))
 }
-async fn guard_challenge(reply:&mut reqwest::Response)->Result<()> {
-        let code=reply.status().as_u16();
-        if matches!(code,403|503) {
-            let url=reply.url().clone();
-            if reply.headers().get("cf-mitigated").is_some_and(|v|v=="challenge"){
-                return Err(ResolverError::BrowserChallengeRequired{url}.into());
-            }
-            let mut prefix=Vec::new();
-            while prefix.len()<65536 {
-                let Some(b)=reply.chunk().await? else {break};
-                prefix.extend_from_slice(&b[..b.len().min(65536-prefix.len())]);
-            }
-            if challenged(&prefix){return Err(ResolverError::BrowserChallengeRequired{url}.into());}
+#[cfg(test)]
+fn challenged(html: &[u8]) -> bool {
+    is_active_challenge(html)
+}
+async fn guard_challenge(reply: &mut reqwest::Response) -> Result<()> {
+    let code = reply.status().as_u16();
+    if matches!(code, 403 | 503 | 429) {
+        let url = reply.url().clone();
+        if reply.headers().get("cf-mitigated").is_some_and(|v| v == "challenge") {
+            return Err(ResolverError::BrowserChallengeRequired { url }.into());
         }
-        Ok(())
+        let mut prefix = Vec::new();
+        while prefix.len() < 65536 {
+            let Some(b) = reply.chunk().await? else { break };
+            prefix.extend_from_slice(&b[..b.len().min(65536 - prefix.len())]);
+        }
+        if is_active_challenge(&prefix) {
+            return Err(ResolverError::BrowserChallengeRequired { url }.into());
+        }
+    }
+    Ok(())
 }
 fn retry_delay(value:&str)->Option<Duration>{
     if let Ok(seconds)=value.trim().parse::<u64>() { return Some(Duration::from_secs(seconds)); }
@@ -159,13 +179,31 @@ pub(super) async fn send_retry(mut request: RequestBuilder) -> Result<reqwest::R
     }
     bail!("Filehost is temporarily unavailable")
 }
+pub(super) fn with_browser_headers(
+    req: RequestBuilder,
+    referer: Option<&str>,
+    document: bool,
+) -> RequestBuilder {
+    let mut req = req
+        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        .header("Accept-Language", "en-US,en;q=0.9")
+        .header("Sec-Fetch-Dest", if document { "document" } else { "empty" })
+        .header("Sec-Fetch-Mode", if document { "navigate" } else { "cors" })
+        .header("Sec-Fetch-Site", if referer.is_some() { "same-origin" } else { "none" });
+    if document {
+        req = req.header("Upgrade-Insecure-Requests", "1");
+    }
+    if let Some(referer) = referer {
+        req = req.header("Referer", referer);
+    }
+    req
+}
 pub(super) async fn text_body(mut reply:reqwest::Response)->Result<Vec<u8>>{
         let mut data = Vec::new();
         while let Some(chunk) = reply.chunk().await.map_err(reqwest::Error::without_url)? {
             ensure!(data.len() + chunk.len() <= 2 * 1024 * 1024, "Filehost response is too large");
             data.extend_from_slice(&chunk);
         }
-        if challenged(&data) {return Err(ResolverError::BrowserChallengeRequired{url:reply.url().clone()}.into());}
         Ok(data)
 }
 pub(super) async fn fetch(request:RequestBuilder)->Result<Vec<u8>>{
@@ -223,8 +261,15 @@ async fn fast_download_action(page: &Url, html: &str, client: &reqwest::Client) 
         .find(|url| url.scheme() == "https" && url.origin() == page.origin() && url.path() == expected
             && url.username().is_empty() && url.password().is_none() && url.query().is_none());
     let action = action.context("Open the host page to complete this download in your browser.")?;
-    let reply = send_retry(client.post(action).header("HX-Request", "true").header("Referer", page.as_str())
-        .form(&[] as &[(&str, &str)])).await?;
+    let reply = send_retry(
+        with_browser_headers(
+            client.post(action).header("HX-Request", "true"),
+            Some(page.as_str()),
+            false,
+        )
+        .form(&[] as &[(&str, &str)]),
+    )
+    .await?;
     expect_allowed(page, reply.status().as_u16())?;
     ensure!(reply.status().is_success(), "Host download button returned HTTP {}", reply.status().as_u16());
     let dest = reply.headers().get("hx-redirect").and_then(|value| value.to_str().ok())
@@ -232,6 +277,43 @@ async fn fast_download_action(page: &Url, html: &str, client: &reqwest::Client) 
     let direct = page.join(dest)?;
     ensure!(direct.path().starts_with("/dl/"), "The host requires a browser step before downloading.");
     Ok(direct)
+}
+
+fn extract_fast_link(page: &Url, html: &str) -> Result<Option<Url>> {
+    if let Some(link) = FAST.captures(html).and_then(|c| c.get(1)).map(|m| m.as_str()) {
+        return Ok(Some(page.join(&link.replace("&amp;", "&"))?));
+    }
+    Ok(None)
+}
+
+fn extract_mediafire_link(page: &Url, html: &str) -> Result<Option<Url>> {
+    let Some(link) = ANCHOR.find_iter(html).find_map(|tag| {
+        let tag = tag.as_str();
+        if !MEDIA_ID.is_match(tag) { return None; }
+        HREF.captures(tag).and_then(|m| m.get(1).or_else(|| m.get(2))).map(|m| m.as_str())
+    }) else {
+        return Ok(None);
+    };
+    Ok(Some(page.join(&link.replace("&amp;", "&"))?))
+}
+
+async fn resolve_fast_page(page: &Url, data: &[u8], client: &reqwest::Client) -> Result<Url> {
+    let html = String::from_utf8_lossy(data).replace(r"\/", "/");
+    if let Some(direct) = extract_fast_link(page, &html)? {
+        return Ok(direct);
+    }
+    match fast_download_action(page, &html, client).await {
+        Ok(direct) => Ok(direct),
+        Err(err) => {
+            if err.chain().any(|cause| cause.is::<ResolverError>()) {
+                return Err(err);
+            }
+            if is_active_challenge(data) {
+                return Err(ResolverError::BrowserChallengeRequired { url: page.clone() }.into());
+            }
+            Err(err)
+        }
+    }
 }
 
 fn fragment_filename(url: &Url) -> Option<String> {
@@ -269,9 +351,10 @@ pub(crate) async fn resolve(engine: &Engine, url: &str) -> Result<(Url, Probe, S
         Some(Landing::Form) => {
             let jar=Arc::new(Jar::default());
             let client=client(jar.clone())?;
-            let reply=send_retry(client.get(url.clone())).await?;
+            let referer = format!("{}/", url.origin().ascii_serialization());
+            let reply=send_retry(with_browser_headers(client.get(url.clone()), Some(&referer), true)).await?;
             let direct=crate::resolver_forms::resolve(&url,&client,reply).await?;
-            session.cookie=jar.cookies(&direct);
+            session.cookie=jar.cookies(&direct).or_else(|| jar.cookies(&url));
             session.agent=Some(HeaderValue::from_static(AGENT));
             session.referer=Some(HeaderValue::from_str(url.as_str())?);
             direct
@@ -279,28 +362,25 @@ pub(crate) async fn resolve(engine: &Engine, url: &str) -> Result<(Url, Probe, S
         Some(Landing::Fast | Landing::MediaFire) => {
             let jar = Arc::new(Jar::default());
             let landing_client = client(jar.clone())?;
-            let data = fetch(landing_client.get(url.clone())
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "en-US,en;q=0.9")
-                .header("Sec-Fetch-Dest", "document")
-                .header("Sec-Fetch-Mode", "navigate")
-                .header("Sec-Fetch-Site", "none")
-                .header("Upgrade-Insecure-Requests", "1")).await?;
-            let html = String::from_utf8_lossy(&data);
-            let html = html.replace(r"\/", "/");
+            let referer = format!("{}/", url.origin().ascii_serialization());
+            let data = fetch(with_browser_headers(
+                landing_client.get(url.clone()),
+                Some(&referer),
+                true,
+            ))
+            .await?;
             let fast = matches!(landing(&url), Some(Landing::Fast));
-            let link = match landing(&url) {
-                Some(Landing::Fast) => FAST.captures(&html).and_then(|c| c.get(1)).map(|m| m.as_str()),
-                _ => ANCHOR.find_iter(&html).find_map(|tag| {
-                    let tag = tag.as_str();
-                    if !MEDIA_ID.is_match(tag) { return None; }
-                    HREF.captures(tag).and_then(|m| m.get(1).or_else(|| m.get(2))).map(|m| m.as_str())
-                }),
-            };
-            let direct = match link {
-                Some(link) => url.join(&link.replace("&amp;", "&"))?,
-                None if fast => fast_download_action(&url, &html, &landing_client).await?,
-                None => bail!(LANDING_PAGE),
+            let direct = if fast {
+                resolve_fast_page(&url, &data, &landing_client).await?
+            } else {
+                let html = String::from_utf8_lossy(&data).replace(r"\/", "/");
+                match extract_mediafire_link(&url, &html)? {
+                    Some(direct) => direct,
+                    None if is_active_challenge(&data) => {
+                        return Err(ResolverError::BrowserChallengeRequired { url: url.clone() }.into());
+                    }
+                    None => bail!(LANDING_PAGE),
+                }
             };
             let host = direct.host_str().unwrap_or("");
             ensure!(direct.scheme() == "https" && direct.username().is_empty() && direct.password().is_none()
@@ -311,7 +391,7 @@ pub(crate) async fn resolve(engine: &Engine, url: &str) -> Result<(Url, Probe, S
             } else {
                 HeaderValue::from_str(url.as_str())?
             });
-            session.cookie = jar.cookies(&direct);
+            session.cookie = jar.cookies(&direct).or_else(|| jar.cookies(&url));
             direct
         }
         Some(Landing::Dropbox) => {
@@ -353,5 +433,87 @@ mod tests {
         assert!(FAST.captures("<a href=").is_none());
         assert!(fragment_filename(&Url::parse("https://fuckingfast.co/id#..%2Ffile.exe").unwrap()).is_none());
         assert_eq!(retry_delay("7"),Some(Duration::from_secs(7)));
+    }
+
+    #[test]
+    fn fast_link_extracts_all_fuckingfast_variants() {
+        for (html, expected) in [
+            (r#"<button onclick='window.open("https://fuckingfast.co/dl/abc123")'>Download</button>"#, "https://fuckingfast.co/dl/abc123"),
+            (r#"<script>location.href = 'https://dl.fuckingfast.co/token123';</script>"#, "https://dl.fuckingfast.co/token123"),
+            (r#"<a href="https://dl.fuckingfast.co/dl/token456">DL</a>"#, "https://dl.fuckingfast.co/dl/token456"),
+            (r#"<a href="//dl.fuckingfast.net/asset789">DL</a>"#, "//dl.fuckingfast.net/asset789"),
+            (r#"<a href="//fuckingfast.co/dl/proto1">DL</a>"#, "//fuckingfast.co/dl/proto1"),
+            (r#"<script>window.open("/dl/relative99");</script>"#, "/dl/relative99"),
+        ] {
+            assert_eq!(&FAST.captures(html).unwrap()[1], expected, "{html}");
+        }
+        assert!(FAST.captures(r#"<meta property="og:url" content="https://fuckingfast.co/page123">"#).is_none());
+    }
+
+    #[test]
+    fn http_200_passive_jsd_extracts_direct_link_while_challenge_without_link_requires_browser() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        fn serve_once(status: &str, extra_headers: &str, body: &str) -> String {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n{extra_headers}\r\n{body}",
+                body.len()
+            );
+            std::thread::spawn(move || {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    let mut buf = [0u8; 2048];
+                    let _ = stream.read(&mut buf);
+                    let _ = stream.write_all(response.as_bytes());
+                    let _ = stream.flush();
+                }
+            });
+            format!("http://{addr}/page123")
+        }
+
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(5))
+                .user_agent(AGENT)
+                .build()
+                .unwrap();
+            let page = Url::parse("https://fuckingfast.co/page123").unwrap();
+
+            let html_with_jsd_and_link = r#"<!doctype html><html><head><title>File</title></head><body>
+                <script>function download() { window.open("https://fuckingfast.co/dl/abc123"); }</script>
+                <script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>
+            </body></html>"#;
+            let url_ok = serve_once("200 OK", "", html_with_jsd_and_link);
+            let data = fetch(with_browser_headers(client.get(&url_ok), Some("https://fuckingfast.co/"), true))
+                .await
+                .unwrap();
+            let extracted = resolve_fast_page(&page, &data, &client).await.unwrap();
+            assert_eq!(extracted.as_str(), "https://fuckingfast.co/dl/abc123");
+
+            let html_challenge_only = r#"<!doctype html><html><head><title>Just a moment...</title></head><body>
+                <div class="cf-turnstile"></div>
+                <script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>
+            </body></html>"#;
+            let url_challenge = serve_once("200 OK", "", html_challenge_only);
+            let challenge_data = fetch(with_browser_headers(client.get(&url_challenge), Some("https://fuckingfast.co/"), true))
+                .await
+                .unwrap();
+            let err = resolve_fast_page(&page, &challenge_data, &client).await.unwrap_err();
+            assert!(
+                matches!(err.downcast_ref::<ResolverError>(), Some(ResolverError::BrowserChallengeRequired { .. })),
+                "expected BrowserChallengeRequired, got: {err:#}"
+            );
+
+            let url_403 = serve_once("403 Forbidden", "cf-mitigated: challenge\r\n", "Blocked");
+            let err_403 = fetch(with_browser_headers(client.get(&url_403), Some("https://fuckingfast.co/"), true))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err_403.downcast_ref::<ResolverError>(), Some(ResolverError::BrowserChallengeRequired { .. })),
+                "expected BrowserChallengeRequired on 403, got: {err_403:#}"
+            );
+        });
     }
 }
