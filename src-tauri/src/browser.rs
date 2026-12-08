@@ -62,6 +62,7 @@ pub fn open_browser_extension(app: tauri::AppHandle, store_url: Option<String>, 
 
 #[tauri::command]
 pub fn open_browser_extensions_page(browser: String) -> Result<String, String> {
+    #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
     let (exe_names, page): (&[&str], &str) = match browser.as_str() {
         "Chrome" => (&["chrome.exe"], "chrome://extensions"),
         "Edge" => (&["msedge.exe"], "edge://extensions"),

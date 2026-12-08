@@ -48,9 +48,7 @@
       "windows/signalfield.chromium.json": "signalfield.chromium.json",
       "windows/signalfield.mozilla.json": "signalfield.mozilla.json",
       "../extension/": "browser-extension/",
-      "windows/generated/swiftfetch-native-host.exe": "swiftfetch-native-host.exe",
-      "windows/native-host.template.json": "native-host.template.json",
-      "windows/generated/browser-extension-firefox/": "browser-extension-firefox/"
+      "windows/native-host.template.json": "native-host.template.json"
     },
     "active": true,
     "icon": [
@@ -59,7 +57,10 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "targets": [],
+    "targets": ["dmg"],
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
     "useLocalToolsDir": true,
     "windows": {
       "webviewInstallMode": {

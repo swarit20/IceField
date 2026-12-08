@@ -562,10 +562,11 @@ async fn verify_stream_ranges(
     })
 }
 
-fn write_all_at(file: &File, mut offset: u64, mut buf: &[u8]) -> std::io::Result<()> {
+fn write_all_at(file: &File, offset: u64, buf: &[u8]) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::FileExt;
+        let (mut offset, mut buf) = (offset, buf);
         while !buf.is_empty() {
             let n = file.seek_write(buf, offset)?;
             if n == 0 {
@@ -1034,10 +1035,25 @@ async fn run_ffmpeg_mux(
     #[cfg(unix)]
     if let Some(pid) = pid {
         if let Ok(pgid) = i32::try_from(pid) {
-            unsafe { let _ = libc::killpg(pgid, libc::SIGKILL); }
+            unsafe {
+                if libc::killpg(pgid, libc::SIGTERM) != 0 {
+                    let _ = libc::kill(pgid, libc::SIGTERM);
+                }
+            }
         }
     }
-    if tokio::time::timeout(Duration::from_secs(2), &mut wait_task).await.is_err() {
+    if tokio::time::timeout(Duration::from_millis(500), &mut wait_task)
+        .await
+        .is_err()
+    {
+        #[cfg(unix)]
+        if let Some(pid) = pid {
+            if let Ok(pgid) = i32::try_from(pid) {
+                unsafe {
+                    let _ = libc::killpg(pgid, libc::SIGKILL);
+                }
+            }
+        }
         wait_task.abort();
     }
     Err("cancelled".into())

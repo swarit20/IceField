@@ -1,5 +1,7 @@
 use crate::engine::Engine;
-use anyhow::{ensure, Context, Result};
+#[cfg(windows)]
+use anyhow::Context;
+use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},

@@ -2381,3 +2381,12 @@ button.refresh-link-btn.is-done {
     opacity: 1;
   }
 }
+
+.shell[data-platform="macos"] header.desktitle,
+.desk.dashboard-window[data-platform="macos"] header.desktitle,
+.shell[data-platform="macos"] .hud-window-bar,
+.shell[data-platform="macos"].intake-window .intake-head,
+.shell[data-platform="macos"] .package-hud > header,
+.shell[data-platform="macos"].result-window .result-title {
+  padding-left: 72px;
+}

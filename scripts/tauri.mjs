@@ -11,7 +11,8 @@ const skipInstaller = rawArgs.includes("--skip-installer");
 const command = rawArgs.filter(a => a !== "--skip-installer");
 const separator = command.indexOf("--", 1);
 const options = separator < 0 ? command : command.slice(0, separator);
-const shouldVersion = command[0] === "build" &&
+const shouldVersion = process.platform === "win32" &&
+  command[0] === "build" &&
   !options.some(option => ["-h", "--help", "-V", "--version"].includes(option));
 
 function run(args) {

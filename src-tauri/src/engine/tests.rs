@@ -2300,7 +2300,7 @@ fn same_host_concurrent_downloads_share_permits_and_emit_speed_and_eta() {
                                     return;
                                 }
                                 off = hi;
-                                std::thread::sleep(Duration::from_millis(8));
+                                std::thread::sleep(Duration::from_millis(20));
                             }
                         }
                     }

@@ -39,7 +39,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { afterPaint, desktop, windowAction } from "./platform";
+import { afterPaint, desktop, isMac, windowAction } from "./platform";
 import {
   useDesk,
   previewBuild,
@@ -539,6 +539,9 @@ function App() {
     return () => window.clearInterval(timer);
   }, [d.demo, meshSpeedPreset]);
   const searchRef = useRef<HTMLInputElement>(null);
+  const urlInputRef = useRef<HTMLInputElement>(null);
+  const modalOpenRef = useRef(false);
+  modalOpenRef.current = Boolean(popup || youtubeUrl || confirmClear || batch);
   const dragDepthRef = useRef(0);
   const [theme, setThemeState] = useState<ThemeId>(() => {
     try {
@@ -835,9 +838,18 @@ function App() {
           .catch((e) => d.alert(String(e)));
     });
     const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         searchRef.current?.focus();
+      } else if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "v" &&
+        !modalOpenRef.current &&
+        !(e.target as HTMLElement | null)?.closest(
+          "input, textarea, select, [contenteditable='true']",
+        )
+      ) {
+        urlInputRef.current?.focus();
       }
     };
     const sync = (e: StorageEvent) => {
@@ -976,6 +988,7 @@ function App() {
       <div
         data-foreground={foreground}
         data-theme={theme}
+        data-platform={isMac ? "macos" : undefined}
         className={
           "shell desk aero" +
           (completeId !== null || settingsWindow
@@ -1300,6 +1313,7 @@ function App() {
                   >
                     <Link2 size={16} />
                     <input
+                      ref={urlInputRef}
                       aria-label="Paste download URL"
                       value={url}
                       onChange={(e) => paste(e.target.value)}

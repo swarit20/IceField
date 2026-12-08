@@ -2,6 +2,9 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 
 export const desktop = isTauri();
+export const isMac =
+  typeof navigator !== "undefined" &&
+  /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 
 export function fitPopupHeight(root: HTMLElement, width: number, onError: (error: string) => void) {
   if (!desktop) return;

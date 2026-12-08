@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "windows/generated/swiftfetch-native-host.exe": "swiftfetch-native-host.exe",
+      "windows/generated/browser-extension-firefox/": "browser-extension-firefox/"
+    }
+  }
+}

@@ -812,6 +812,17 @@ fn sidecar_search_paths(
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    for dir in [Path::new("/opt/homebrew/bin"), Path::new("/usr/local/bin")] {
+        let candidate = dir.join(&plain);
+        if !out.contains(&candidate) {
+            out.push(candidate);
+        }
+        let tripled_candidate = dir.join(&tripled);
+        if !out.contains(&tripled_candidate) {
+            out.push(tripled_candidate);
+        }
+    }
     out
 }
 
@@ -843,10 +854,22 @@ fn sidecar_candidates(app: &AppHandle, base_name: &str) -> Vec<PathBuf> {
 
 fn find_on_path(name: &str) -> Option<PathBuf> {
     let filename = format!("{name}{}", exe_suffix());
-    let path_env = std::env::var_os("PATH")?;
-    std::env::split_paths(&path_env)
-        .map(|dir| dir.join(&filename))
-        .find(|candidate| candidate.is_file())
+    if let Some(path_env) = std::env::var_os("PATH") {
+        if let Some(found) = std::env::split_paths(&path_env)
+            .map(|dir| dir.join(&filename))
+            .find(|candidate| candidate.is_file())
+        {
+            return Some(found);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        let candidate = Path::new(dir).join(&filename);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 fn apply_js_runtime(cmd: &mut Command) {
@@ -940,7 +963,9 @@ async fn kill_process_tree(pid: Option<u32>) {
         if let Ok(pgid) = i32::try_from(pid) {
             if pgid > 0 {
                 unsafe {
-                    let _ = libc::killpg(pgid, libc::SIGKILL);
+                    if libc::killpg(pgid, libc::SIGTERM) != 0 {
+                        let _ = libc::kill(pgid, libc::SIGTERM);
+                    }
                 }
             }
         }
@@ -2928,6 +2953,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_sidecar_search_paths_fall_back_to_homebrew_after_bundled() {
+        let paths = sidecar_search_paths(
+            None,
+            Some(Path::new("/Applications/SignalField.app/Contents/MacOS")),
+            Some(Path::new("/Applications/SignalField.app/Contents/Resources")),
+            None,
+            "yt-dlp",
+        );
+        let bundled = PathBuf::from("/Applications/SignalField.app/Contents/MacOS/yt-dlp");
+        let apple_silicon_brew = PathBuf::from("/opt/homebrew/bin/yt-dlp");
+        let intel_brew = PathBuf::from("/usr/local/bin/yt-dlp");
+        let bundled_idx = paths.iter().position(|p| p == &bundled).unwrap();
+        let arm_idx = paths.iter().position(|p| p == &apple_silicon_brew).unwrap();
+        let intel_idx = paths.iter().position(|p| p == &intel_brew).unwrap();
+        assert!(bundled_idx < arm_idx);
+        assert!(arm_idx < intel_idx);
+    }
+
     #[test]
     fn maps_probe_formats_to_video_and_audio_options() {
         let json = br#"{
@@ -4052,22 +4097,32 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let payload = vec![b'A'; 4096];
 
-        let (dest_addr, dest_stats, dest_srv) = spawn_loopback_server_on(
+        let dest_data = Arc::new(LoopbackRouteData {
+            video: payload.clone(),
+            audio: Vec::new(),
+            combined: Vec::new(),
+            force_200: false,
+            fail_403_after_video_chunks: None,
+            rate_limit_429_once: AtomicBool::new(false),
+            stall_first_video_pass: AtomicBool::new(false),
+            slow_chunk_delay: None,
+            redirect_target: None,
+            per_conn_bps: None,
+        });
+        let dest_addr_candidates = [
             std::net::SocketAddr::from((Ipv4Addr::new(127, 0, 0, 2), 0)),
-            Arc::new(LoopbackRouteData {
-                video: payload.clone(),
-                audio: Vec::new(),
-                combined: Vec::new(),
-                force_200: false,
-                fail_403_after_video_chunks: None,
-                rate_limit_429_once: AtomicBool::new(false),
-                stall_first_video_pass: AtomicBool::new(false),
-                slow_chunk_delay: None,
-                redirect_target: None,
-                per_conn_bps: None,
-            }),
-        )
-        .await;
+            std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+            std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+        ];
+        let mut bound_dest = None;
+        for candidate in dest_addr_candidates {
+            if TcpListener::bind(candidate).await.is_ok() {
+                bound_dest = Some(spawn_loopback_server_on(candidate, dest_data.clone()).await);
+                break;
+            }
+        }
+        let (dest_addr, dest_stats, dest_srv) =
+            bound_dest.expect("at least one loopback address must bind");
 
         let (src_addr, _src_stats, src_srv) = spawn_loopback_server_on(
             std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
