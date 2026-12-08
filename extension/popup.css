@@ -20,7 +20,15 @@ button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:focus-visible, input:focus-visible { outline: 2px solid #1485a3; outline-offset: 2px; }
 
-.ext-shell { padding: 14px; display: grid; gap: 11px; }
+.ext-shell {
+  padding: 14px;
+  display: grid;
+  gap: 11px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.86),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+    inset 0 -1px 1px rgba(105, 172, 196, 0.24);
+}
 .ext-header, .ext-tabs-row, .toggle, .card-head, .ext-footer, .conn-pill { display: flex; align-items: center; gap: 8px; }
 .ext-header { gap: 9px; }
 .ext-brand { display: grid; }
