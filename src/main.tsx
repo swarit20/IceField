@@ -825,13 +825,10 @@ function App() {
 
   useEffect(() => {
     const cancel = afterPaint(() => {
-      if (desktop && completeId === null)
+      if (desktop && completeId === null && !nativeIntake)
         windowAction("show")
           .then(async () => {
-            if (nativeIntake) {
-              await invoke("browser_presented");
-              await windowAction("setFocus");
-            } else if (!nativeHud) {
+            if (!nativeHud) {
               await windowAction("setFocus");
             }
           })

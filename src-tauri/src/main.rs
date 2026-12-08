@@ -343,6 +343,8 @@ fn main() {
             intake::intake_seed,
             intake::browser_presented,
             intake::finish_browser_intake,
+            intake::fit_intake_window,
+            intake::present_intake_window,
             intake::inspect_link,
             intake::accept_intake,
             intake::pick_save_folder,

@@ -13,7 +13,10 @@ use std::{
     },
 };
 use swiftfetch_bridge::{Offer, Status};
-use tauri::{Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    LogicalSize, Manager, Monitor, PhysicalPosition, Position, Size, State, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder,
+};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -33,6 +36,7 @@ struct Draft {
     checked: Option<CheckedLink>,
     inspection: u64,
     accepted: Option<(i64, bool)>,
+    fitted_size: Option<(u32, u32)>,
 }
 
 struct CheckedLink {
@@ -126,6 +130,144 @@ pub async fn silent_capture(app:&tauri::AppHandle, offer:&Offer)->Result<(),Stri
     Ok(())
 }
 
+fn point_in_monitor(x: f64, y: f64, monitor: &Monitor) -> bool {
+    let pos = monitor.position();
+    let size = monitor.size();
+    let left = pos.x as f64;
+    let top = pos.y as f64;
+    x >= left && x < left + size.width as f64 && y >= top && y < top + size.height as f64
+}
+
+fn active_monitor(
+    app: &tauri::AppHandle,
+    window: Option<&WebviewWindow>,
+    prefer_cursor: bool,
+) -> Option<Monitor> {
+    if prefer_cursor {
+        if let (Ok(cursor), Ok(monitors)) = (app.cursor_position(), app.available_monitors()) {
+            if let Some(monitor) = monitors
+                .into_iter()
+                .find(|m| point_in_monitor(cursor.x, cursor.y, m))
+            {
+                return Some(monitor);
+            }
+        }
+    }
+    if let Some(monitor) = window.and_then(|w| w.current_monitor().ok().flatten()) {
+        return Some(monitor);
+    }
+    if let Some(monitor) = app
+        .get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok().flatten())
+    {
+        return Some(monitor);
+    }
+    app.primary_monitor().ok().flatten()
+}
+
+pub fn centered_physical_position(
+    work_pos: (i32, i32),
+    work_size: (u32, u32),
+    win_size: (u32, u32),
+) -> (i32, i32) {
+    let (wx, wy) = work_pos;
+    let (ww, wh) = work_size;
+    let (pw, ph) = win_size;
+    let max_x = wx + (ww as i32 - pw as i32).max(0);
+    let max_y = wy + (wh as i32 - ph as i32).max(0);
+    let raw_x = wx + (ww as i32 - pw as i32) / 2;
+    let raw_y = wy + (wh as i32 - ph as i32) / 2;
+    let x = raw_x.clamp(wx, max_x);
+    let mut y = raw_y.clamp(wy, max_y);
+    if ph <= wh {
+        y = y.min(wy + wh as i32 - ph as i32);
+    }
+    (x, y)
+}
+
+fn center_window_in_work_area(
+    app: &tauri::AppHandle,
+    window: &WebviewWindow,
+    prefer_cursor: bool,
+    size_override: Option<(u32, u32)>,
+) -> Result<(), String> {
+    let Some(monitor) = active_monitor(app, Some(window), prefer_cursor) else {
+        return window.center().map_err(|e| e.to_string());
+    };
+    let win_size = match size_override {
+        Some(size) => size,
+        None => {
+            let outer = window.outer_size().map_err(|e| e.to_string())?;
+            (outer.width, outer.height)
+        }
+    };
+    let area = monitor.work_area();
+    let (x, y) = centered_physical_position(
+        (area.position.x, area.position.y),
+        (area.size.width, area.size.height),
+        win_size,
+    );
+    window
+        .set_position(Position::Physical(PhysicalPosition::new(x, y)))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn fit_intake_window(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    drafts: State<'_, Drafts>,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return Err("Invalid intake popup dimensions.".to_string());
+    }
+    let monitor = active_monitor(&app, Some(&window), false);
+    let scale = monitor
+        .as_ref()
+        .map(|m| m.scale_factor())
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or_else(|| window.scale_factor().unwrap_or(1.0).max(1.0));
+    let (target_w, target_h) = if let Some(ref m) = monitor {
+        let area = m.work_area();
+        let max_w = (area.size.width as f64 / scale).floor().max(390.0);
+        let max_h = (area.size.height as f64 / scale).floor().max(168.0);
+        (width.clamp(390.0, max_w), height.clamp(168.0, max_h))
+    } else {
+        (width.max(390.0), height.max(168.0))
+    };
+    window
+        .set_size(Size::Logical(LogicalSize::new(target_w, target_h)))
+        .map_err(|e| e.to_string())?;
+    let phys_w = (target_w * scale).round().max(1.0) as u32;
+    let phys_h = (target_h * scale).round().max(1.0) as u32;
+    if let Some(draft) = drafts.windows.lock().unwrap().get_mut(window.label()) {
+        draft.fitted_size = Some((phys_w, phys_h));
+    }
+    center_window_in_work_area(&app, &window, false, Some((phys_w, phys_h)))
+}
+
+#[tauri::command]
+pub fn present_intake_window(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    drafts: State<'_, Drafts>,
+) -> Result<(), String> {
+    let fitted = drafts
+        .windows
+        .lock()
+        .unwrap()
+        .get(window.label())
+        .and_then(|draft| draft.fitted_size);
+    center_window_in_work_area(&app, &window, false, fitted)?;
+    window.set_always_on_top(true).map_err(|e| e.to_string())?;
+    window.show().map_err(|e| e.to_string())?;
+    let _ = window.unminimize();
+    window.set_focus().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 async fn create(
     app: tauri::AppHandle,
     url: String,
@@ -153,14 +295,14 @@ async fn create(
             checked: None,
             inspection: 0,
             accepted: None,
+            fitted_size: None,
         },
     );
     let mut builder =
         WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html?intake=1".into()))
             .title("SignalField · New download")
-            .inner_size(500., 640.)
+            .inner_size(500., 260.)
             .min_inner_size(390., 168.)
-            .center()
             .always_on_top(true)
             .decorations(false)
             .resizable(false)
@@ -170,10 +312,14 @@ async fn create(
     if let Some(profile) = crate::webview_profile(&app) {
         builder = builder.data_directory(profile);
     }
-    if let Err(e) = builder.build() {
-        drafts.discard(&label);
-        return Err(e.to_string());
-    }
+    let window = match builder.build() {
+        Ok(window) => window,
+        Err(e) => {
+            drafts.discard(&label);
+            return Err(e.to_string());
+        }
+    };
+    let _ = center_window_in_work_area(&app, &window, true, None);
     Ok(label)
 }
 #[tauri::command]
@@ -288,6 +434,32 @@ mod tests {
         assert!(check_browser_file(&offer, &probe)
             .unwrap_err()
             .contains("123 bytes"));
+    }
+
+    #[test]
+    fn centered_physical_position_centers_within_work_area() {
+        // Simulates 2x Retina 2940x1960 display with menu bar (y=76) and bottom Dock (128px).
+        let (x, y) = centered_physical_position((0, 76), (2940, 1756), (1000, 1040));
+        assert_eq!((x, y), (970, 434));
+        assert!(y + 1040 <= 76 + 1756);
+    }
+
+    #[test]
+    fn centered_physical_position_clamps_above_dock_and_menu_bar() {
+        let (x, y) = centered_physical_position((100, 80), (2000, 1200), (1000, 1180));
+        assert_eq!(x, 600);
+        assert_eq!(y, 90);
+        assert!(y >= 80);
+        assert!(y + 1180 <= 80 + 1200);
+
+        let (x_over, y_over) = centered_physical_position((100, 80), (2000, 1200), (2400, 1500));
+        assert_eq!((x_over, y_over), (100, 80));
+    }
+
+    #[test]
+    fn centered_physical_position_respects_secondary_monitor_offset() {
+        let (x, y) = centered_physical_position((3024, 50), (2560, 1390), (1000, 800));
+        assert_eq!((x, y), (3804, 345));
     }
 }
 #[tauri::command]

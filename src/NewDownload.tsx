@@ -294,7 +294,26 @@ export function NewDownload({
   }, []);
   useEffect(() => {
     if (!native || !inner.current) return;
-    return fitPopupHeight(inner.current.parentElement ?? inner.current, 500, report);
+    let shown = false;
+    let timer: number | undefined;
+    const reveal = () => {
+      if (shown) return;
+      shown = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      void invoke("present_intake_window")
+        .then(() => invoke("browser_presented"))
+        .catch((error) => report(String(error)));
+    };
+    timer = window.setTimeout(reveal, 350);
+    const stop = fitPopupHeight(inner.current.parentElement ?? inner.current, 500, report, {
+      recenter: true,
+      onFirstFit: reveal,
+    });
+    return () => {
+      shown = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      stop?.();
+    };
   }, [native]);
   async function leave(cancel = true) {
     if (locked.current) return;

@@ -6,19 +6,37 @@ export const isMac =
   typeof navigator !== "undefined" &&
   /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 
-export function fitPopupHeight(root: HTMLElement, width: number, onError: (error: string) => void) {
+export function fitPopupHeight(
+  root: HTMLElement,
+  width: number,
+  onError: (error: string) => void,
+  options?: { recenter?: boolean; onFirstFit?: () => void },
+) {
   if (!desktop) return;
   const win = getCurrentWindow();
   let height = 0;
   let stopped = false;
   let resizing = false;
+  let firstReported = false;
+  const finishFirst = () => {
+    if (firstReported || stopped) return;
+    firstReported = true;
+    options?.onFirstFit?.();
+  };
   const resize = async () => {
     if (stopped || resizing) return;
     const next = Math.ceil(Math.max(root.scrollHeight + root.offsetHeight - root.clientHeight, root.getBoundingClientRect().height));
-    if (!next || next === height) return;
+    if (!next || next === height) {
+      if (next && height === next) finishFirst();
+      return;
+    }
     resizing = true;
     try {
-      await win.setSize(new LogicalSize(width, next));
+      if (options?.recenter) {
+        await invoke("fit_intake_window", { width, height: next });
+      } else {
+        await win.setSize(new LogicalSize(width, next));
+      }
       height = next;
     } catch (error) {
       if (!stopped) onError(String(error));
@@ -26,6 +44,7 @@ export function fitPopupHeight(root: HTMLElement, width: number, onError: (error
     } finally {
       resizing = false;
     }
+    finishFirst();
     void resize();
   };
   const observer = new ResizeObserver(() => void resize());
