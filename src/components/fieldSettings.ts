@@ -16,11 +16,11 @@ export interface MeshLabSettings {
 
 export const DEFAULT_MESH_LAB_SETTINGS: MeshLabSettings = {
   narrowness: 2.35,
-  sharpness: 1.45,
+  sharpness: 2.15,
   scaleMode: "anchored",
   anchorCeilingMBps: 50,
-  verticalGain: 1.0,
-  flowSpeed: 1.55,
+  verticalGain: 1.2,
+  flowSpeed: 1.7,
 };
 
 export const MESH_WAVE_AMP = 0.65;
