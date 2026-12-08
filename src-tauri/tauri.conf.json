@@ -1,6 +1,6 @@
 {
-  "productName": "SignalField",
-  "version": "1.0.8",
+  "productName": "IceField",
+  "version": "1.1.0",
   "identifier": "com.signalfield.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "SignalField",
+        "title": "IceField",
         "width": 1100,
         "height": 760,
         "minWidth": 650,
@@ -68,5 +68,5 @@
       }
     }
   },
-  "mainBinaryName": "SignalField"
+  "mainBinaryName": "IceField"
 }

@@ -30,10 +30,10 @@ use crate::zip_extract;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-const APP_NAME: &str = "SignalField";
-const UNINSTALL_REG_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SignalField";
-const UNINSTALL_EXE_NAME: &str = "SignalField-Uninstall.exe";
-const INSTALL_MANIFEST_NAME: &str = ".signalfield-install.json";
+const APP_NAME: &str = "IceField";
+const UNINSTALL_REG_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\IceField";
+const UNINSTALL_EXE_NAME: &str = "IceField-Uninstall.exe";
+const INSTALL_MANIFEST_NAME: &str = ".icefield-install.json";
 
 const NATIVE_HOST_NAME: &str = "app.swiftfetch.ice";
 const WEBVIEW2_CLIENT_GUID: &str = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
@@ -149,7 +149,7 @@ pub fn ensure_webview2_runtime() -> bool {
         }
     }
 
-    let bootstrapper = std::env::temp_dir().join("SignalField-WebView2Setup.exe");
+    let bootstrapper = std::env::temp_dir().join("IceField-WebView2Setup.exe");
     let _ = fs::remove_file(&bootstrapper);
 
     let sys_curl = std::env::var_os("SystemRoot")
@@ -330,7 +330,7 @@ fn write_uninstall_entry(
         .create_subkey(UNINSTALL_REG_KEY)
         .map_err(|e| format!("Failed creating Uninstall registry key: {e}"))?;
 
-    let app_exe = install_dir.join("SignalField.exe");
+    let app_exe = install_dir.join("IceField.exe");
     let size_kb = ((total_bytes / 1024).max(1)) as u32;
 
     key.set_value("DisplayName", &APP_NAME)
@@ -369,7 +369,7 @@ fn write_uninstall_entry(
 }
 
 fn stop_running_processes() {
-    for image in ["SignalField.exe", "swiftfetch-native-host.exe", "SwiftFetch.exe", "SwiftFetch-Ice.exe"] {
+    for image in ["IceField.exe", "SignalField.exe", "swiftfetch-native-host.exe", "SwiftFetch.exe", "SwiftFetch-Ice.exe"] {
         let _ = Command::new("taskkill.exe")
             .args(["/F", "/IM", image, "/T"])
             .creation_flags(CREATE_NO_WINDOW)
@@ -390,7 +390,9 @@ fn cleanup_stale_install_artifacts(install_dir: &Path) {
     }
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let _ = hkcu.delete_subkey_all(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\com.signalfield.app");
+    let _ = hkcu.delete_subkey_all(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SignalField");
     let _ = hkcu.delete_subkey_all(r"Software\SignalField");
+    let _ = hkcu.delete_subkey_all(r"Software\IceField");
 }
 
 pub fn run_install<F>(
@@ -403,7 +405,7 @@ pub fn run_install<F>(
 where
     F: FnMut(u8, &'static str),
 {
-    on_progress(2, "Extracting SignalField…");
+    on_progress(2, "Extracting IceField…");
     stop_running_processes();
     cleanup_stale_install_artifacts(install_dir);
     let mut last_pct: u8 = 2;
@@ -413,7 +415,7 @@ where
             let pct = ((done.saturating_mul(84) / total) as u8).saturating_add(2).min(86);
             if pct > last_pct {
                 last_pct = pct;
-                on_progress(pct, "Extracting SignalField…");
+                on_progress(pct, "Extracting IceField…");
             }
         }
     })?;
@@ -436,9 +438,9 @@ where
     write_uninstall_entry(install_dir, version, total_bytes, &uninstaller_dest)?;
 
     on_progress(96, "Creating shortcuts…");
-    let target_exe = install_dir.join("SignalField.exe");
+    let target_exe = install_dir.join("IceField.exe");
     let programs_dir = known_folder(&FOLDERID_Programs)?;
-    let start_lnk = programs_dir.join("SignalField.lnk");
+    let start_lnk = programs_dir.join("IceField.lnk");
     create_shortcut(
         &start_lnk,
         &target_exe,
@@ -448,7 +450,7 @@ where
 
     if desktop_shortcut {
         let desktop_dir = known_folder(&FOLDERID_Desktop)?;
-        let desk_lnk = desktop_dir.join("SignalField.lnk");
+        let desk_lnk = desktop_dir.join("IceField.lnk");
         create_shortcut(
             &desk_lnk,
             &target_exe,
@@ -466,7 +468,7 @@ where
         .map_err(|e| format!("Failed writing install receipt: {e}"))?;
     let _ = fs::write(install_dir.join(INSTALL_MANIFEST_NAME), manifest_bytes);
 
-    on_progress(100, "SignalField is ready");
+    on_progress(100, "IceField is ready");
     Ok(())
 }
 
@@ -495,9 +497,11 @@ pub fn run_uninstall(silent: bool) -> Result<(), String> {
 
     // 1. Remove shortcuts cleanly via COM shell folders
     if let Ok(programs) = known_folder(&FOLDERID_Programs) {
+        let _ = fs::remove_file(programs.join("IceField.lnk"));
         let _ = fs::remove_file(programs.join("SignalField.lnk"));
     }
     if let Ok(desktop) = known_folder(&FOLDERID_Desktop) {
+        let _ = fs::remove_file(desktop.join("IceField.lnk"));
         let _ = fs::remove_file(desktop.join("SignalField.lnk"));
     }
 
@@ -526,7 +530,7 @@ pub fn run_uninstall(silent: bool) -> Result<(), String> {
         .map(|m| m.files)
         .unwrap_or_else(|| {
             vec![
-                "SignalField.exe".into(),
+                "IceField.exe".into(),
                 "swiftfetch-native-host.exe".into(),
                 "native-host.template.json".into(),
                 "signalfield.chromium.json".into(),
@@ -572,7 +576,7 @@ pub fn run_uninstall(silent: bool) -> Result<(), String> {
     }
 
     if !silent {
-        show_info("SignalField Uninstall", "SignalField has been uninstalled from this computer.");
+        show_info("IceField Uninstall", "IceField has been uninstalled from this computer.");
     }
     Ok(())
 }
@@ -597,7 +601,7 @@ pub fn open_shell_target(target: &str) -> Result<(), String> {
 }
 
 pub fn launch_installed_app(install_dir: &Path) -> Result<(), String> {
-    let exe = install_dir.join("SignalField.exe");
+    let exe = install_dir.join("IceField.exe");
     if !exe.is_file() {
         return Err(format!("Could not locate {}", exe.display()));
     }
@@ -605,7 +609,7 @@ pub fn launch_installed_app(install_dir: &Path) -> Result<(), String> {
         .current_dir(install_dir)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| format!("Failed launching SignalField: {e}"))?;
+        .map_err(|e| format!("Failed launching IceField: {e}"))?;
     Ok(())
 }
 

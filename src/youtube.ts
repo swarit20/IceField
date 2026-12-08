@@ -86,7 +86,7 @@ export const SIMULATION_YOUTUBE_SAMPLE: YouTubeProbe = {
   durationSeconds: 635,
   durationText: "10:35",
   thumbnailDataUrl: `data:image/svg+xml;charset=utf-8,${SAMPLE_THUMB_SVG}`,
-  defaultOutputDir: "Downloads/SignalField",
+  defaultOutputDir: "Downloads/IceField",
   isYoutube: true,
   siteName: "YouTube",
   siteDomain: "www.youtube.com",

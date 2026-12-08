@@ -183,7 +183,7 @@ pub fn listen(app: tauri::AppHandle) {
                         }
                         Ok(None) => {}
                         Err(err) => {
-                            eprintln!("[SignalField] Auto-rebind bundle part fell back to intake: {err:#}");
+                            eprintln!("[IceField] Auto-rebind bundle part fell back to intake: {err:#}");
                         }
                     }
                 }
@@ -216,7 +216,7 @@ pub fn listen(app: tauri::AppHandle) {
                         }
                         Ok(_) => Reply::failure("The download window closed before it was ready"),
                         Err(_) => Reply::failure(
-                            "SignalField created the window but its interface has not responded",
+                            "IceField created the window but its interface has not responded",
                         ),
                     };
                     let _ = ipc::send(&mut pipe, &reply).await;
@@ -243,7 +243,7 @@ pub fn listen(app: tauri::AppHandle) {
                     };
                     if interactive && event.is_err() {
                         let reply = Reply::failure(
-                            "SignalField created the window but its interface has not responded.",
+                            "IceField created the window but its interface has not responded.",
                         );
                         let _ = ipc::send(&mut pipe, &reply).await;
                         break;

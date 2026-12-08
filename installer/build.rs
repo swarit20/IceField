@@ -106,7 +106,7 @@ fn main() {
         }
         fs::copy(src_payload, &out_payload).expect("Failed to copy payload.zip to OUT_DIR");
     } else if profile == "release" {
-        panic!("Missing installer/assets/payload.zip! Run scripts/build-installer.mjs to bundle SignalField.");
+        panic!("Missing installer/assets/payload.zip! Run scripts/build-installer.mjs to bundle IceField.");
     } else {
         fs::write(&out_payload, EMPTY_ZIP).expect("Failed to write placeholder payload.zip");
         println!("cargo:warning=installer/assets/payload.zip not packaged yet; using empty placeholder for check.");
@@ -148,9 +148,9 @@ fn main() {
         if Path::new("assets/icon.ico").is_file() {
             res.set_icon("assets/icon.ico");
         }
-        res.set("ProductName", "SignalField Setup")
-            .set("FileDescription", "SignalField Installer")
-            .set("CompanyName", "SignalField")
+        res.set("ProductName", "IceField Setup")
+            .set("FileDescription", "IceField Installer")
+            .set("CompanyName", "IceField")
             .set("FileVersion", &version)
             .set("ProductVersion", &version)
             .set_version_info(tauri_winres::VersionInfo::FILEVERSION, packed_version)

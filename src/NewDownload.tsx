@@ -267,7 +267,7 @@ export function NewDownload({
             }>("intake_seed")
           : {
               url: initial,
-              folder: "Downloads/SignalField",
+              folder: "Downloads/IceField",
               browser: false,
               held: false,
               browser_session: false,
@@ -758,7 +758,7 @@ export function NewDownload({
               {error.includes("Browser verification required") && <JellyGlassButton onClick={()=>void invoke("open_challenge_page",{url}).catch(e=>report(String(e)))}>Open in browser (extension will capture)</JellyGlassButton>}
               {browserSession && !info && error && (
                 <>
-                  <JellyGlassButton variant="primary" disabled={!!busy} onClick={() => void inspect(url)}>Retry in SignalField</JellyGlassButton>
+                  <JellyGlassButton variant="primary" disabled={!!busy} onClick={() => void inspect(url)}>Retry in IceField</JellyGlassButton>
                   <JellyGlassButton disabled={!!busy} onClick={() => void leave(false)}>
                     <Globe2 size={14} /> Use browser downloader
                   </JellyGlassButton>

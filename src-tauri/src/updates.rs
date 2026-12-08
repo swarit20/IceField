@@ -7,8 +7,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 pub const UPDATE_MANIFEST_URL: &str = "PLACEHOLDER FOR GITHUB PAGE";
 pub const GITHUB_RELEASES_API_URL: &str =
-    "https://api.github.com/repos/swarit20/SignalField/releases/latest";
-pub const LATEST_RELEASE_URL: &str = "https://github.com/swarit20/SignalField/releases/latest";
+    "https://api.github.com/repos/swarit20/IceField/releases/latest";
+pub const LATEST_RELEASE_URL: &str = "https://github.com/swarit20/IceField/releases/latest";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
 const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const MAX_RELEASE_BODY_BYTES: usize = 256 * 1024;
@@ -98,11 +98,11 @@ pub(crate) fn is_repo_release_url(url: &reqwest::Url) -> bool {
         && url.origin().ascii_serialization() == "https://github.com"
         && url.query().is_none()
         && url.fragment().is_none()
-        && (url.path() == "/swarit20/SignalField/releases"
-            || url.path() == "/swarit20/SignalField/releases/latest"
+        && (url.path() == "/swarit20/IceField/releases"
+            || url.path() == "/swarit20/IceField/releases/latest"
             || (url
                 .path()
-                .starts_with("/swarit20/SignalField/releases/tag/")
+                .starts_with("/swarit20/IceField/releases/tag/")
                 && !url.path().contains("..")))
 }
 
@@ -136,7 +136,7 @@ pub(crate) fn extract_tag_from_redirect_url(raw_url: &str) -> Option<String> {
     }
     let raw_tag = url
         .path()
-        .strip_prefix("/swarit20/SignalField/releases/tag/")?
+        .strip_prefix("/swarit20/IceField/releases/tag/")?
         .trim_matches('/');
     if raw_tag.is_empty() || raw_tag.contains('/') || raw_tag.contains("..") {
         return None;
@@ -194,7 +194,7 @@ async fn fetch_github_release_api(
 ) -> anyhow::Result<GithubUpdateStatus> {
     let response = client
         .get(api_url)
-        .header(reqwest::header::USER_AGENT, "SignalField-Updater")
+        .header(reqwest::header::USER_AGENT, "IceField-Updater")
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .send()
         .await?;
@@ -217,7 +217,7 @@ async fn fetch_github_release_redirect(
 ) -> anyhow::Result<GithubUpdateStatus> {
     let response = client
         .get(latest_url)
-        .header(reqwest::header::USER_AGENT, "SignalField-Updater")
+        .header(reqwest::header::USER_AGENT, "IceField-Updater")
         .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml")
         .send()
         .await?;
@@ -403,10 +403,10 @@ pub fn open_release_url(app: AppHandle, url: String) -> Result<(), String> {
     let url = https_url(&url)
         .filter(|url| {
             url.as_str()
-                .starts_with("https://github.com/swarit20/SignalField/")
+                .starts_with("https://github.com/swarit20/IceField/")
         })
         .filter(is_repo_release_url)
-        .ok_or("Invalid SignalField release URL.")?;
+        .ok_or("Invalid IceField release URL.")?;
     app.opener()
         .open_url(url.as_str(), None::<&str>)
         .map_err(|error| error.to_string())
@@ -485,19 +485,19 @@ mod tests {
 
     #[test]
     fn parses_newer_github_release_and_strips_leading_v() {
-        let body = br#"{"tag_name":"v1.0.1","html_url":"https://github.com/swarit20/SignalField/releases/tag/v1.0.1"}"#;
+        let body = br#"{"tag_name":"v1.0.1","html_url":"https://github.com/swarit20/IceField/releases/tag/v1.0.1"}"#;
         let status = parse_github_release(body, "1.0.0").unwrap();
         assert!(status.update_available);
         assert_eq!(status.latest_version.as_deref(), Some("v1.0.1"));
         assert_eq!(
             status.release_url,
-            "https://github.com/swarit20/SignalField/releases/tag/v1.0.1"
+            "https://github.com/swarit20/IceField/releases/tag/v1.0.1"
         );
     }
 
     #[test]
     fn compares_older_patch_against_new_major_release() {
-        let body = br#"{"tag_name":"v1.0.0","html_url":"https://github.com/swarit20/SignalField/releases/tag/v1.0.0"}"#;
+        let body = br#"{"tag_name":"v1.0.0","html_url":"https://github.com/swarit20/IceField/releases/tag/v1.0.0"}"#;
         let status = parse_github_release(body, "0.1.26").unwrap();
         assert!(status.update_available);
         assert_eq!(status.latest_version.as_deref(), Some("v1.0.0"));
@@ -535,14 +535,14 @@ mod tests {
 
         assert_eq!(
             extract_tag_from_redirect_url(
-                "https://github.com/swarit20/SignalField/releases/tag/v1.0.5"
+                "https://github.com/swarit20/IceField/releases/tag/v1.0.5"
             )
             .as_deref(),
             Some("1.0.5")
         );
         assert_eq!(
             extract_tag_from_redirect_url(
-                "https://evil.example/swarit20/SignalField/releases/tag/v1.0.4"
+                "https://evil.example/swarit20/IceField/releases/tag/v1.0.4"
             ),
             None
         );

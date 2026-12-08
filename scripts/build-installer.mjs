@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:f
 import { join, resolve } from "node:path";
 
 const root = resolve(".");
-const outputsDir = join(root, "outputs", "SignalField-Windows");
+const outputsDir = join(root, "outputs", "IceField-Windows");
 const installerAssets = join(root, "installer", "assets");
 const payloadStaging = join(root, "target", "installer-payload-stage");
 const payloadZip = join(installerAssets, "payload.zip");
@@ -17,13 +17,13 @@ function ensureDirClean(dir) {
 
 function syncOutputs(stagedExe, nativeHostStaged, extSrc, tmpl, regCmd) {
   mkdirSync(outputsDir, { recursive: true });
-  // Ensure SignalField-Setup.exe is the sole installer in outputs/SignalField-Windows
+  // Ensure IceField-Setup.exe is the sole installer in outputs/IceField-Windows
   for (const name of readdirSync(outputsDir)) {
-    if (/^SignalField_\d.*-setup\.exe$/i.test(name) || name === "SignalField-Setup.exe.WebView2") {
+    if (/^(?:IceField|SignalField)_\d.*-setup\.exe$/i.test(name) || name === "IceField-Setup.exe.WebView2") {
       rmSync(join(outputsDir, name), { recursive: true, force: true });
     }
   }
-  copyFileSync(stagedExe, join(outputsDir, "SignalField.exe"));
+  copyFileSync(stagedExe, join(outputsDir, "IceField.exe"));
   for (const [srcName, dstName] of [
     ["yt-dlp-x86_64-pc-windows-msvc.exe", "yt-dlp.exe"],
     ["ffmpeg-x86_64-pc-windows-msvc.exe", "ffmpeg.exe"],
@@ -58,20 +58,20 @@ function buildPayloadZip() {
     ? resolve(process.env.CARGO_TARGET_DIR)
     : join(root, "target");
 
-  const releaseExe = join(cargoTarget, "release", "SignalField.exe");
+  const releaseExe = join(cargoTarget, "release", "IceField.exe");
   const stagedExe = releaseExe;
 
   const nativeHostRelease = join(cargoTarget, "release", "swiftfetch-native-host.exe");
   const nativeHostStaged = nativeHostRelease;
 
   if (!existsSync(stagedExe)) {
-    throw new Error(`Missing SignalField.exe at ${stagedExe}. Run Tauri build first.`);
+    throw new Error(`Missing IceField.exe at ${stagedExe}. Run Tauri build first.`);
   }
   if (!existsSync(nativeHostStaged)) {
     throw new Error(`Missing swiftfetch-native-host.exe at ${nativeHostStaged}.`);
   }
 
-  copyFileSync(stagedExe, join(payloadStaging, "SignalField.exe"));
+  copyFileSync(stagedExe, join(payloadStaging, "IceField.exe"));
   copyFileSync(nativeHostStaged, join(payloadStaging, "swiftfetch-native-host.exe"));
   for (const [srcName, dstName] of [
     ["yt-dlp-x86_64-pc-windows-msvc.exe", "yt-dlp.exe"],
@@ -145,11 +145,11 @@ function buildInstallerBinary() {
     process.exit(res.status ?? 1);
   }
 
-  const built = join(cargoTarget, "release", "signalfield-setup.exe");
+  const built = join(cargoTarget, "release", "icefield-setup.exe");
   mkdirSync(outputsDir, { recursive: true });
-  const finalExe = join(outputsDir, "SignalField-Setup.exe");
+  const finalExe = join(outputsDir, "IceField-Setup.exe");
   copyFileSync(built, finalExe);
-  console.log("Built main exe:", join(outputsDir, "SignalField.exe"));
+  console.log("Built main exe:", join(outputsDir, "IceField.exe"));
   console.log("Built sole installer:", finalExe);
 }
 

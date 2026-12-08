@@ -262,7 +262,7 @@ function example(
     id,
     display_name: name,
     source_url: "https://" + site + "/" + encodeURIComponent(name),
-    destination_path: "Downloads/SignalField/" + name,
+    destination_path: "Downloads/IceField/" + name,
     status,
     total_bytes: total,
     downloaded: Math.round(total * p),
@@ -330,7 +330,7 @@ function seeded(): Snapshot {
     ),
     example(
       4,
-      "SignalField-1.0.2-Setup.exe",
+      "IceField-1.1.0-Setup.exe",
       "github.com",
       "completed",
       97.4e6,
@@ -976,7 +976,7 @@ export function useDesk(speedTestActive = false) {
       const job: Job = {
         ...example(
           id,
-          "SignalField_Studio_4K_Master.mov",
+          "IceField_Studio_4K_Master.mov",
           "cdn.signalfield.app",
           "active",
           2.4e9,

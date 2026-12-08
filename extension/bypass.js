@@ -1,4 +1,4 @@
-// Handle Alt-click bypass and intercept direct downloadable links when SignalField is active.
+// Handle Alt-click bypass and intercept direct downloadable links when IceField is active.
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
   const assetTypes = new Set("html htm xhtml php asp aspx jsp cgi mhtml svg webp png jpg jpeg gif bmp tiff ico txt json xml css js mjs map woff woff2 ttf".split(" "));

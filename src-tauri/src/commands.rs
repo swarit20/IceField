@@ -166,12 +166,12 @@ mod tests {
     #[test]
     fn allows_latest_release_page_and_blocks_arbitrary_urls() {
         let release =
-            crate::engine::http::parse_url("https://github.com/swarit20/SignalField/releases/latest")
+            crate::engine::http::parse_url("https://github.com/swarit20/IceField/releases/latest")
                 .unwrap();
         assert!(is_allowed_external_page(&release));
 
         let tag_release =
-            crate::engine::http::parse_url("https://github.com/swarit20/SignalField/releases/tag/v1.0.1")
+            crate::engine::http::parse_url("https://github.com/swarit20/IceField/releases/tag/v1.0.1")
                 .unwrap();
         assert!(is_allowed_external_page(&tag_release));
 
@@ -184,7 +184,7 @@ mod tests {
         assert!(!is_allowed_external_page(&placeholder));
 
         let http_release =
-            crate::engine::http::parse_url("http://github.com/swarit20/SignalField/releases/latest")
+            crate::engine::http::parse_url("http://github.com/swarit20/IceField/releases/latest")
                 .unwrap();
         assert!(!is_allowed_external_page(&http_release));
     }

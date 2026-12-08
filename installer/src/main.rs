@@ -55,18 +55,18 @@ fn run_offline_fallback(silent: bool) {
     let target = win::default_install_dir();
     if let Err(err) = win::run_install(&target, true, APP_VERSION, PAYLOAD_ZIP, |_, _| {}) {
         if !silent {
-            win::show_error("SignalField Setup", &err);
+            win::show_error("IceField Setup", &err);
         }
         std::process::exit(1);
     }
     if !silent {
         let prompt = format!(
-            "SignalField v{APP_VERSION} installed to:\n{}\n\n\
+            "IceField v{APP_VERSION} installed to:\n{}\n\n\
              Multi-stream downloads, archive bundling, expired link refresh, and browser bridges are ready.\n\n\
-             Launch SignalField now?",
+             Launch IceField now?",
             target.display()
         );
-        if win::ask_yes_no("SignalField Setup", &prompt) {
+        if win::ask_yes_no("IceField Setup", &prompt) {
             let _ = win::launch_installed_app(&target);
         }
     }
@@ -80,15 +80,15 @@ fn main() {
     if uninstall {
         if !silent
             && !win::ask_yes_no(
-                "SignalField Uninstall",
-                "Remove SignalField and its browser bridge from this computer?",
+                "IceField Uninstall",
+                "Remove IceField and its browser bridge from this computer?",
             )
         {
             return;
         }
         if let Err(err) = win::run_uninstall(silent) {
             if !silent {
-                win::show_error("SignalField Uninstall", &err);
+                win::show_error("IceField Uninstall", &err);
             }
             std::process::exit(1);
         }
@@ -98,7 +98,7 @@ fn main() {
     if silent {
         let target = win::default_install_dir();
         if let Err(err) = win::run_install(&target, true, APP_VERSION, PAYLOAD_ZIP, |_, _| {}) {
-            win::show_error("SignalField Setup", &err);
+            win::show_error("IceField Setup", &err);
             std::process::exit(1);
         }
         return;
@@ -107,9 +107,9 @@ fn main() {
     // Ensure Edge WebView2 Runtime exists cleanly on any Windows 10/11 PC before launching UI.
     if !win::ensure_webview2_runtime() {
         let install_anyway = win::ask_yes_no(
-            "SignalField Setup",
-            "Microsoft Edge WebView2 Runtime is required to display SignalField, and automatic setup could not reach Microsoft (offline or blocked).\n\n\
-             Install SignalField files now anyway (you can install WebView2 Runtime later)?",
+            "IceField Setup",
+            "Microsoft Edge WebView2 Runtime is required to display IceField, and automatic setup could not reach Microsoft (offline or blocked).\n\n\
+             Install IceField files now anyway (you can install WebView2 Runtime later)?",
         );
         if install_anyway {
             run_offline_fallback(false);
@@ -122,7 +122,7 @@ fn main() {
 
     let window_icon = Icon::from_resource(32512, None).ok();
     let mut builder = WindowBuilder::new()
-        .with_title("SignalField Setup")
+        .with_title("IceField Setup")
         .with_decorations(false)
         .with_resizable(false)
         .with_inner_size(LogicalSize::new(WIN_WIDTH, WIN_HEIGHT));
@@ -143,7 +143,7 @@ fn main() {
     let installed_ipc = installed_dir.clone();
     let proxy_ipc = proxy.clone();
 
-    let web_data = std::env::temp_dir().join("SignalField-Setup-WebView2");
+    let web_data = std::env::temp_dir().join("IceField-Setup-WebView2");
     let _ = std::fs::create_dir_all(&web_data);
     let mut web_context = WebContext::new(Some(web_data));
 
@@ -245,7 +245,7 @@ fn main() {
                         PathBuf::from(path.trim())
                     };
                     if let Err(err) = win::launch_installed_app(&target) {
-                        win::show_error("SignalField Setup", &err);
+                        win::show_error("IceField Setup", &err);
                     } else {
                         let _ = proxy_ipc.send_event(UserEvent::CloseWindow);
                     }

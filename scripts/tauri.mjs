@@ -35,7 +35,7 @@ function build() {
     if (!version) throw new Error("Expected a major.minor.patch version in tauri.conf.json");
     const next = `${version[1]}.${version[2]}.${Number(version[3]) + 1}`;
     writeFileSync(pendingFile, JSON.stringify({ ...config, version: next }, null, 2) + "\n");
-    console.log(`Building SignalField v${next}`);
+    console.log(`Building IceField v${next}`);
     const buildOptions = options.some(o => o === "--no-bundle" || o === "--bundles" || o === "-b")
       ? options
       : [...options, "--no-bundle"];

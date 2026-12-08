@@ -136,9 +136,9 @@ export function BuildVersion() {
       <button
         type="button"
         className={`build-version-reload${checking ? " is-spinning" : ""}`}
-        aria-label="Check for SignalField updates"
+        aria-label="Check for IceField updates"
         aria-disabled={checking}
-        title={feedback?.detail ?? "Check for SignalField updates"}
+        title={feedback?.detail ?? "Check for IceField updates"}
         onClick={() => runCheck.current()}
       >
         <RefreshCw size={12} strokeWidth={2.2} aria-hidden="true" />
@@ -148,7 +148,7 @@ export function BuildVersion() {
           type="button"
           className="build-version is-update"
           onClick={openRelease}
-          title={`Open SignalField ${tag} release page`}
+          title={`Open IceField ${tag} release page`}
         >
           Update Available • {tag}
         </button>
@@ -159,7 +159,7 @@ export function BuildVersion() {
           onClick={openRelease}
           title="Open latest release on GitHub"
         >
-          {version ? `SignalField v${version}` : "SignalField"}
+          {version ? `IceField v${version}` : "IceField"}
         </button>
       )}
     </div>

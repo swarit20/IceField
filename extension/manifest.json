@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "SignalField",
-  "version": "0.5.10",
-  "description": "Open browser downloads in your SignalField desktop app.",
+  "name": "IceField",
+  "version": "1.1.0",
+  "description": "Open browser downloads in your IceField desktop app.",
   "minimum_chrome_version": "121",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1scZraoFPDqmEauxmFzQHIcZuDaVcVD/N/5fyfXOBJIZsjV+FXTJlcus4Bdpp726/sfu1gjVD6bpNxDA01KOvZbKb1ojou3UwZ0BgljI1+2sq1uHcwSaAMyzf1ITlV7bxfKDgLQiKoWTA4UKxQzyWKTur69TyKSoCZaqQusf7IYUDBVoWiQziO0AGhCa0oHjA8cCjdiOCws3p32mRJG+AxUfhVXB2JtwqlR2jljJua++gnVepbP3n79bsVUEm/s+0ETZV6pTo3D5exylr+5qoXj0RC3T/CnvIfy9tX0nRQuZigtyG7tdpFD/L1KKWRsVJLs0Z8FrcHOsVt7/iJt/9QIDAQAB",
   "permissions": [
@@ -22,7 +22,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "SignalField",
+    "default_title": "IceField",
     "default_icon": {
       "32": "icon32.png",
       "128": "icon128.png"

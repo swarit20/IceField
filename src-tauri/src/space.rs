@@ -65,7 +65,7 @@ pub fn format_free_space_binary(bytes: u64) -> String {
     }
 }
 
-/// Returns the persisted default save folder if valid and absolute, otherwise `<Downloads>/SignalField`.
+/// Returns the persisted default save folder if valid and absolute, otherwise `<Downloads>/IceField`.
 pub async fn configured_save_dir(app: &tauri::AppHandle, db: &sqlx::SqlitePool) -> PathBuf {
     if let Ok(Some(saved)) =
         sqlx::query_scalar::<_, String>("SELECT value FROM app_preferences WHERE key='default_save_dir'")
@@ -81,12 +81,12 @@ pub async fn configured_save_dir(app: &tauri::AppHandle, db: &sqlx::SqlitePool) 
         }
     }
     if let Ok(dir) = app.path().download_dir() {
-        return dir.join("SignalField");
+        return dir.join("IceField");
     }
     if let Ok(home) = app.path().home_dir() {
-        return home.join("Downloads").join("SignalField");
+        return home.join("Downloads").join("IceField");
     }
-    std::env::temp_dir().join("SignalField")
+    std::env::temp_dir().join("IceField")
 }
 
 /// Persists `default_save_dir` when `folder` is absolute and notifies open windows.

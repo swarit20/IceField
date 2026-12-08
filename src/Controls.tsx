@@ -573,7 +573,7 @@ export function JobActionDialog({
             <input name="url" type="url" autoFocus required onChange={() => setIncompatible("")} />
           </label>
           <p>
-            SignalField checks the file length and validator before reusing saved
+            IceField checks the file length and validator before reusing saved
             ranges.
           </p>
           {incompatible && <p role="alert">{incompatible} Restarting discards saved progress.</p>}

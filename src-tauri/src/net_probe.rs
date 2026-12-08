@@ -231,7 +231,7 @@ async fn measure_speed(app: Option<&tauri::AppHandle>, state: &SpeedTestState) -
             .pool_max_idle_per_host(2)
             .connect_timeout(Duration::from_millis(5000))
             .read_timeout(Duration::from_secs(5))
-            .user_agent("SignalField-SpeedProbe/0.2")
+            .user_agent("IceField-SpeedProbe/0.2")
             .build()
             .map_err(|e| e.to_string())?;
         clients.push(client);

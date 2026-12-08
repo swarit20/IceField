@@ -262,7 +262,7 @@ pub(crate) fn hud_window(app: tauri::AppHandle, label: String, route: String) ->
         (380., 235.)
     };
     let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(route.into()))
-        .title("SignalField · Transfer HUD")
+        .title("IceField · Transfer HUD")
         .inner_size(width, height)
         .min_inner_size(175., 52.)
         .decorations(false)
@@ -872,7 +872,7 @@ fn notify(app: &tauri::AppHandle, msg: &str) {
     let _ = app
         .notification()
         .builder()
-        .title("SignalField")
+        .title("IceField")
         .body(msg)
         .show();
 }

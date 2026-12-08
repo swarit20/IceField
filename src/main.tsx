@@ -1064,7 +1064,7 @@ function App() {
                 <span className="brand-wave" aria-hidden="true">
                   <img src="/swiftfetch.png" alt="" />
                 </span>
-                SignalField
+                IceField
               </div>
               <div className="head-right">
                 {previewBuild && d.demo && (
@@ -1567,7 +1567,7 @@ function App() {
                   await d.run(() =>
                     d.add(`${req.url}#${req.format}`, false, 8, {
                       name: `${safeName}.${req.format}`,
-                      folder: req.outputDir || "Downloads/SignalField",
+                      folder: req.outputDir || "Downloads/IceField",
                       category: req.mediaType === "audio" ? "Audio" : "Videos",
                       size: req.estimatedBytes ?? 186_000_000,
                     }),

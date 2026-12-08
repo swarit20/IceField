@@ -44,11 +44,11 @@ fn windows_manifest_path(host: &Path, firefox: bool) -> Result<std::path::PathBu
 pub fn verify_windows_registration(host: &Path, firefox: bool) -> Result<()> {
     let saved: Value = serde_json::from_reader(
         fs::File::open(windows_manifest_path(host, firefox)?)
-            .context("Cannot read SignalField's registered native manifest")?,
+            .context("Cannot read IceField's registered native manifest")?,
     )?;
     anyhow::ensure!(
         saved == manifest(host, firefox),
-        "SignalField's native manifest does not match this executable or extension ID"
+        "IceField's native manifest does not match this executable or extension ID"
     );
     Ok(())
 }
@@ -72,12 +72,10 @@ const MACOS_CHROMIUM_VENDORS: [&str; 5] = [
 pub fn macos_chromium_manifest(host: &Path) -> Value {
     json!({
         "name": HOST_NAME,
-        "description": "SignalField Native Messaging Host",
+        "description": "IceField Native Messaging Host",
         "path": host,
         "type": "stdio",
-        "allowed_origins": [
-            format!("chrome-extension://{}/", super::CHROMIUM_ID)
-        ]
+        "allowed_origins": super::CHROMIUM_ALLOWED_ORIGINS
     })
 }
 
@@ -265,7 +263,7 @@ mod tests {
     #[test]
     fn macos_registration_writes_manifest_to_all_chromium_dirs() {
         let root = std::env::temp_dir().join(format!("sf-macos-reg-{}", uuid::Uuid::new_v4()));
-        let host = Path::new("/Applications/SignalField.app/Contents/MacOS/SignalField");
+        let host = Path::new("/Applications/IceField.app/Contents/MacOS/IceField");
         let manifest = macos_chromium_manifest(host);
         install_macos_in(host, &root, &manifest).unwrap();
 
@@ -283,15 +281,15 @@ mod tests {
             assert!(file.is_file(), "missing manifest for {vendor}");
             let saved: Value = serde_json::from_reader(fs::File::open(&file).unwrap()).unwrap();
             assert_eq!(saved["name"], "app.swiftfetch.ice");
-            assert_eq!(saved["description"], "SignalField Native Messaging Host");
+            assert_eq!(saved["description"], "IceField Native Messaging Host");
             assert_eq!(
                 saved["path"],
-                "/Applications/SignalField.app/Contents/MacOS/SignalField"
+                "/Applications/IceField.app/Contents/MacOS/IceField"
             );
             assert_eq!(saved["type"], "stdio");
             assert_eq!(
                 saved["allowed_origins"],
-                json!(["chrome-extension://odomcleifglpabckcoimdofackljkcne/"])
+                json!(CHROMIUM_ALLOWED_ORIGINS)
             );
         }
         let _ = fs::remove_dir_all(&root);

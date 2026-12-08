@@ -69,7 +69,7 @@ async function syncPresence() {
       if (presencePort !== port) return;
       setDesktopReady(false);
       presencePort = undefined;
-      if (reason) console.info("[SignalField] Browser connection:", reason);
+      if (reason) console.info("[IceField] Browser connection:", reason);
       api.alarms.create(reconnectAlarm, { delayInMinutes: 1 });
     });
     port.postMessage({ version: 1, action: "presence", browser });
@@ -333,19 +333,19 @@ async function recover() {
   }
 }
 const startup = recover().catch((error) =>
-  console.error("[SignalField] Previous handoff recovery:", error),
+  console.error("[IceField] Previous handoff recovery:", error),
 );
 api.runtime.onStartup.addListener(() => {
   void startup;
 });
 api.runtime.onInstalled.addListener(() => {
   void startup;
-  menus.create({id:"signalfield-link",title:"Download with SignalField",contexts:["link"],targetUrlPatterns:["https://*/*","http://*/*"]});
+  menus.create({id:"signalfield-link",title:"Download with IceField",contexts:["link"],targetUrlPatterns:["https://*/*","http://*/*"]});
 });
 menus.onClicked.addListener((info,tab)=>{
   if(info.menuItemId!=="signalfield-link" || tab?.incognito || !httpUrl(info.linkUrl)) return;
   const item={url:info.linkUrl,referrer:info.pageUrl,cookieStoreId:tab?.cookieStoreId};
-  void Promise.all([offerFor(item),api.storage.local.get(defaults)]).then(([offer,settings])=>sendOffer({...offer,silent:settings.silentMode===true},item.url,item.cookieStoreId)).catch(e=>console.error("[SignalField] Link capture:",e));
+  void Promise.all([offerFor(item),api.storage.local.get(defaults)]).then(([offer,settings])=>sendOffer({...offer,silent:settings.silentMode===true},item.url,item.cookieStoreId)).catch(e=>console.error("[IceField] Link capture:",e));
 });
 function normalizeUrlKey(raw) {
   const u = httpUrl(raw);
@@ -460,7 +460,7 @@ async function nativeRequest(request) {
           const error = chrome.runtime.lastError;
           if (error) {
             console.error(
-              "[SignalField] chrome.runtime.lastError:",
+              "[IceField] chrome.runtime.lastError:",
               error.message,
             );
             reject(new Error(error.message));
@@ -472,7 +472,7 @@ async function nativeRequest(request) {
     } else {
       reply = await api.runtime.sendNativeMessage(HOST, request);
     }
-    console.info("[SignalField] Native host response:", reply);
+    console.info("[IceField] Native host response:", reply);
     if (!reply?.ok)
       throw new Error(
         reply?.error ||
@@ -481,7 +481,7 @@ async function nativeRequest(request) {
     return reply;
   } catch (error) {
     console.error(
-      "[SignalField] Native messaging failed:",
+      "[IceField] Native messaging failed:",
       error.message ?? error,
     );
     throw error;
@@ -515,11 +515,11 @@ async function sendOffer(offer, originalUrl, cookieStoreId, held, { fallbackIfOf
       };
       port.onDisconnect.addListener(() => {
         const error = api.runtime.lastError?.message || port.error?.message;
-        if (error) console.error("[SignalField] Native port disconnected:", error);
+        if (error) console.error("[IceField] Native port disconnected:", error);
         finish(new Error(error || "The native host disconnected before the handoff finished."));
       });
       port.onMessage.addListener(async (reply) => {
-        console.info("[SignalField] Native host response:", reply);
+        console.info("[IceField] Native host response:", reply);
         if (finished) return;
         try {
           if (reply?.version !== 1 || !reply.ok)
@@ -527,7 +527,7 @@ async function sendOffer(offer, originalUrl, cookieStoreId, held, { fallbackIfOf
           switch (reply.status) {
             case "ready":
               ready = true;
-              await result(offer.silent ? "Queuing in SignalField." : "SignalField opened the New download window.");
+              await result(offer.silent ? "Queuing in IceField." : "IceField opened the New download window.");
               break;
             case "browser": {
               if (!ready) throw new Error("The download window has not opened.");
@@ -552,7 +552,7 @@ async function sendOffer(offer, originalUrl, cookieStoreId, held, { fallbackIfOf
               } catch (e) {
                 const error = String(e.message ?? e).replace(/https?:\/\/\S+/gi, "[link]").slice(0, 360);
                 ack = { version: 1, status: "unavailable", ok: false, error };
-                console.error("[SignalField] Browser download failed:", error);
+                console.error("[IceField] Browser download failed:", error);
               } finally {
                 launching = false;
               }
@@ -568,7 +568,7 @@ async function sendOffer(offer, originalUrl, cookieStoreId, held, { fallbackIfOf
               }
               finish();
               await result(reply.status === "cancelled" ? "Download cancelled." :
-                downloadId === undefined ? "SignalField accepted the download." : "Your browser accepted the download.");
+                downloadId === undefined ? "IceField accepted the download." : "Your browser accepted the download.");
               break;
             default:
               throw new Error("Unexpected handoff reply. Update the desktop app and extension together.");
@@ -580,7 +580,7 @@ async function sendOffer(offer, originalUrl, cookieStoreId, held, { fallbackIfOf
       port.postMessage({ version: 1, action: "capture", passive:!!held, offer });
     });
   } catch (error) {
-    console.error("[SignalField] Download handoff failed:", error.message ?? error);
+    console.error("[IceField] Download handoff failed:", error.message ?? error);
     await result(
       "Download handoff failed. " +
       (error.message ?? error) +
@@ -623,7 +623,7 @@ async function finishCapturedDownload(item, settings, cancelPromise) {
     item.cookieStoreId,
     undefined,
     { fallbackIfOffline: true },
-  ).catch((error) => console.error("[SignalField] Handoff recovery:", error));
+  ).catch((error) => console.error("[IceField] Handoff recovery:", error));
 }
 async function capture(initial) {
   if (handled.has(initial.id) && handled.get(initial.id) === initial.startTime)
@@ -668,7 +668,7 @@ async function capture(initial) {
     item.cookieStoreId,
     undefined,
     { fallbackIfOffline: true },
-  ).catch((error) => console.error("[SignalField] Handoff recovery:", error));
+  ).catch((error) => console.error("[IceField] Handoff recovery:", error));
 }
 // Serialize the initial check and any metadata updates for this download.
 // Only downloads waiting for a filter's filename or size stay in the map.
@@ -678,10 +678,10 @@ function checkCandidate(candidate) {
     try {
       if ((await capture(candidate)) === "wait") return;
     } catch (error) {
-      console.error("[SignalField] Browser interception failed:", error);
+      console.error("[IceField] Browser interception failed:", error);
       await api.storage.local.set({
         lastResult: "Browser interception failed. " + (error.message ?? error),
-      }).catch((reason) => console.error("[SignalField] Could not save handoff status:", reason));
+      }).catch((reason) => console.error("[IceField] Could not save handoff status:", reason));
     }
     if (candidates.get(candidate.id) === candidate) candidates.delete(candidate.id);
   });
@@ -710,10 +710,10 @@ function tryImmediateSyncCapture(item) {
   }
   const settingsSnapshot = { ...cachedSettings };
   return finishCapturedDownload(item, settingsSnapshot, cancelPromise).catch(async (error) => {
-    console.error("[SignalField] Browser interception failed:", error);
+    console.error("[IceField] Browser interception failed:", error);
     await api.storage.local.set({
       lastResult: "Browser interception failed. " + (error.message ?? error),
-    }).catch((reason) => console.error("[SignalField] Could not save handoff status:", reason));
+    }).catch((reason) => console.error("[IceField] Could not save handoff status:", reason));
   });
 }
 function intercept(item) {
@@ -829,7 +829,7 @@ api.runtime.onMessage.addListener((msg, sender, respond) => {
       );
       return true;
     })().then(respond, (error) => {
-      console.error("[SignalField] Direct link capture:", error);
+      console.error("[IceField] Direct link capture:", error);
       respond(false);
     });
     return true;

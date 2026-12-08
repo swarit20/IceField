@@ -1,6 +1,6 @@
 !define CHROME_STORE_URL "https://chromewebstore.google.com/detail/signalfield/odomcleifglpabckcoimdofackljkcne"
 !define MUI_FINISHPAGE_TEXT_LARGE
-!define MUI_FINISHPAGE_TEXT 'Installation complete! Download the Chrome extension from the Chrome Web Store, then check the $\"Connected$\" pill in the top-right bar of SignalField to confirm your browser is linked and ready.'
+!define MUI_FINISHPAGE_TEXT 'Installation complete! Download the Chrome extension from the Chrome Web Store, then check the $\"Connected$\" pill in the top-right bar of IceField to confirm your browser is linked and ready.'
 !define MUI_FINISHPAGE_LINK "Download Extension from Chrome Web Store"
 !define MUI_FINISHPAGE_LINK_LOCATION "${CHROME_STORE_URL}"
 
@@ -26,7 +26,7 @@
   IfErrors sf_manifest_failed
   StrCmp $0 0 sf_register
   sf_manifest_failed:
-    Abort "SignalField could not create its browser manifests."
+    Abort "IceField could not create its browser manifests."
   sf_register:
     SetRegView 32
     !insertmacro SF_BROWSERS SF_REGISTER

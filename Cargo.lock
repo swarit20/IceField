@@ -2030,6 +2030,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "icefield"
+version = "1.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "http",
+ "hyper-rustls",
+ "hyper-util",
+ "keyring",
+ "libc",
+ "md-5",
+ "percent-encoding",
+ "regex",
+ "reqwest 0.12.28",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "swiftfetch-native-host",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tauri-plugin-shell",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tower-service",
+ "webview2-com",
+ "windows-core",
+]
+
+[[package]]
 name = "ico"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4366,44 +4404,6 @@ checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
 dependencies = [
  "errno",
  "libc",
-]
-
-[[package]]
-name = "signalfield"
-version = "1.0.8"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "bytes",
- "futures-util",
- "http",
- "hyper-rustls",
- "hyper-util",
- "keyring",
- "libc",
- "md-5",
- "percent-encoding",
- "regex",
- "reqwest 0.12.28",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "swiftfetch-native-host",
- "tauri",
- "tauri-build",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tauri-plugin-shell",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "time",
- "tokio",
- "tokio-util",
- "tower-service",
- "webview2-com",
- "windows-core",
 ]
 
 [[package]]

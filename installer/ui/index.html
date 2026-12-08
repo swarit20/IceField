@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SignalField Setup</title>
+  <title>IceField Setup</title>
   <style>
     :root {
       --ink: #0c3144;
@@ -535,16 +535,16 @@
     <header id="dragDeck" class="c4-deck">
       <canvas id="waveCanvas" class="c4-canvas"></canvas>
       <div class="c4-deck-top">
-        <span class="c4-badge">SignalField · v{{APP_VERSION}}</span>
+        <span class="c4-badge">IceField · v{{APP_VERSION}}</span>
         <div class="win-controls">
           <button type="button" id="minBtn" class="win-btn" aria-label="Minimize">–</button>
           <button type="button" id="closeBtn" class="win-btn close" aria-label="Close">×</button>
         </div>
       </div>
       <div class="c4-brand-row">
-        <img class="c4-logo" src="{{ICON_SRC}}" alt="SignalField" />
+        <img class="c4-logo" src="{{ICON_SRC}}" alt="IceField" />
         <div>
-          <h1 id="deckTitle" class="h1-title">SignalField</h1>
+          <h1 id="deckTitle" class="h1-title">IceField</h1>
           <p id="deckSub" class="sub-line">Multi-stream speed, archive bundles &amp; link refresh</p>
         </div>
       </div>
@@ -573,10 +573,10 @@
 
       const state = {
         step: 1,
-        path: "%LOCALAPPDATA%\\SignalField",
+        path: "%LOCALAPPDATA%\\IceField",
         desktopShortcut: true,
         progress: 0,
-        status: "Extracting SignalField…",
+        status: "Extracting IceField…",
         error: "",
       };
 
@@ -599,7 +599,7 @@
         rootEl.dataset.step = String(s);
         closeBtn.disabled = s === 3 && !state.error;
 
-        titleEl.textContent = s === 4 ? "SignalField is ready" : "SignalField";
+        titleEl.textContent = s === 4 ? "IceField is ready" : "IceField";
         if (s === 3) {
           subEl.textContent = state.path;
           subEl.title = state.path;
@@ -651,7 +651,7 @@
           `;
           actionsEl.innerHTML = `
             <button type="button" class="btn btn-ghost" data-action="show-welcome">← Back</button>
-            <button type="button" class="btn btn-primary" data-action="start-install">Install SignalField</button>
+            <button type="button" class="btn btn-primary" data-action="start-install">Install IceField</button>
           `;
         } else if (s === 3) {
           if (state.error) {
@@ -682,14 +682,14 @@
           mainEl.innerHTML = `
             <div class="eyebrow" style="color:#157a5b">Ready to Use</div>
             <div class="ready-callout">
-              SignalField is installed. Install the browser extension and check the
+              IceField is installed. Install the browser extension and check the
               <span class="pill-inline"><i></i>Connected</span>
               pill in the top bar to send downloads straight from your browser.
             </div>
             <button type="button" class="sub-link-btn" data-action="open-folder">Open local extension folder</button>
           `;
           actionsEl.innerHTML = `
-            <button type="button" class="btn btn-aqua" data-action="launch-app">Launch SignalField</button>
+            <button type="button" class="btn btn-aqua" data-action="launch-app">Launch IceField</button>
             <button type="button" class="btn btn-primary" data-action="get-extension">Get Chrome Extension</button>
           `;
         }
@@ -849,7 +849,7 @@
         } else if (action === "start-install") {
           state.error = "";
           state.progress = 2;
-          state.status = "Extracting SignalField…";
+          state.status = "Extracting IceField…";
           state.step = 3;
           render();
           post({

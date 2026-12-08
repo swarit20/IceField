@@ -73,7 +73,7 @@ impl fmt::Display for YouTubeError {
             ),
             Self::EngineMissing(bin) => write!(
                 f,
-                "SignalField could not run {bin}. Install it on PATH or reinstall the bundled media tools."
+                "IceField could not run {bin}. Install it on PATH or reinstall the bundled media tools."
             ),
             Self::TimedOut => write!(
                 f,
@@ -292,7 +292,7 @@ impl YoutubeState {
             id
         };
         if jobs.closing {
-            return Err("SignalField is closing.".into());
+            return Err("IceField is closing.".into());
         }
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let (done_tx, done_rx) = watch::channel(false);
@@ -901,7 +901,7 @@ async fn ensure_sidecar(
         tokio::select! {
             _ = cancel.changed() => {
                 terminate_and_reap_child(&mut child).await;
-                return Err(YouTubeError::CommandFailed("SignalField is closing.".into()));
+                return Err(YouTubeError::CommandFailed("IceField is closing.".into()));
             }
             result = tokio::time::timeout(PROBE_TIMEOUT, child.wait()) => match result {
                 Ok(Ok(status)) if status.success() => return Ok(candidate),
@@ -1598,7 +1598,7 @@ async fn probe_media_internal(
     let (stdout_bytes, stderr_bytes, status_res) = tokio::select! {
         _ = cancel.changed() => {
             terminate_and_reap_child(&mut child).await;
-            return Err("SignalField is closing.".into());
+            return Err("IceField is closing.".into());
         }
         result = tokio::time::timeout(PROBE_TIMEOUT, async {
             tokio::join!(
@@ -1661,7 +1661,7 @@ async fn probe_media_internal(
     if let Some(turl) = parsed.thumb_url {
         probe.thumbnail_data_url = tokio::select! {
             image = fetch_thumbnail_data_url(&turl) => image,
-            _ = cancel.changed() => return Err("SignalField is closing.".into()),
+            _ = cancel.changed() => return Err("IceField is closing.".into()),
         };
     }
     Ok(MediaProbeOutcome::Media {
@@ -2637,7 +2637,7 @@ pub async fn enqueue_youtube_download(
         .fetch_one(&mut *tx)
         .await
         .map_err(|err| err.to_string())?;
-    let staging_dir = folder.join(format!(".signalfield-yt-{id}-{nonce}"));
+    let staging_dir = folder.join(format!(".icefield-yt-{id}-{nonce}"));
     let part = staging_dir.join("media.part");
     let total_est = request
         .transfer_bytes
@@ -2976,12 +2976,12 @@ mod tests {
     fn macos_sidecar_search_paths_fall_back_to_homebrew_after_bundled() {
         let paths = sidecar_search_paths(
             None,
-            Some(Path::new("/Applications/SignalField.app/Contents/MacOS")),
-            Some(Path::new("/Applications/SignalField.app/Contents/Resources")),
+            Some(Path::new("/Applications/IceField.app/Contents/MacOS")),
+            Some(Path::new("/Applications/IceField.app/Contents/Resources")),
             None,
             "yt-dlp",
         );
-        let bundled = PathBuf::from("/Applications/SignalField.app/Contents/MacOS/yt-dlp");
+        let bundled = PathBuf::from("/Applications/IceField.app/Contents/MacOS/yt-dlp");
         let apple_silicon_brew = PathBuf::from("/opt/homebrew/bin/yt-dlp");
         let intel_brew = PathBuf::from("/usr/local/bin/yt-dlp");
         let bundled_idx = paths.iter().position(|p| p == &bundled).unwrap();

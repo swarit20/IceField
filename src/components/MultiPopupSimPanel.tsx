@@ -116,7 +116,7 @@ export function MultiPopupSimPanel({
               <div
                 className="mesh-lab-presets"
                 role="group"
-                aria-label="SignalField theme presets"
+                aria-label="IceField theme presets"
               >
                 {THEMES.map((preset) => {
                   const active = theme === preset.id;

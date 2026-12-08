@@ -7,6 +7,7 @@
 AGENTS.md
 node_modules/
 dist/
+dist-edge/
 target/
 outputs/
 releases/

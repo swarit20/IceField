@@ -300,7 +300,7 @@ async fn create(
     );
     let mut builder =
         WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html?intake=1".into()))
-            .title("SignalField · New download")
+            .title("IceField · New download")
             .inner_size(500., 260.)
             .min_inner_size(390., 168.)
             .always_on_top(true)
@@ -384,13 +384,13 @@ fn check_browser_file(offer: &Offer, probe: &Probe) -> Result<(), String> {
                 .any(|ext| filename.ends_with(ext)));
     if probe.mime.as_deref().is_some_and(web_page) && !expects_page {
         return Err(
-            "The site sent SignalField a web page. The file may require your browser sign-in."
+            "The site sent IceField a web page. The file may require your browser sign-in."
                 .into(),
         );
     }
     if let Some((expected, actual)) = offer.size.zip(probe.length).filter(|(a, b)| a != b) {
         return Err(format!(
-            "The browser reported {expected} bytes. The site offered SignalField {actual} bytes."
+            "The browser reported {expected} bytes. The site offered IceField {actual} bytes."
         ));
     }
     Ok(())
@@ -648,7 +648,7 @@ pub async fn finish_browser_intake(
         Ok(Ok(result)) => result,
         _ => {
             drafts.finish_session(window.label(), Err("Browser disconnected".into()));
-            Err("Check your browser downloads. SignalField did not receive a confirmation.".into())
+            Err("Check your browser downloads. IceField did not receive a confirmation.".into())
         }
     }
 }

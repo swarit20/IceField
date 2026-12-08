@@ -632,7 +632,7 @@ pub async fn resolve_batch_via_browser(
         });
     }
     Ok(Some(format!(
-        "Opened {opened_count} browser tab{} — click Download on each page and SignalField will attach parts to your bundle automatically.",
+        "Opened {opened_count} browser tab{} — click Download on each page and IceField will attach parts to your bundle automatically.",
         if opened_count == 1 { "" } else { "s" }
     )))
 }

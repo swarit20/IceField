@@ -78,7 +78,7 @@ pub fn show(app: &tauri::AppHandle, id: i64) -> Result<()> {
         app,
         &format!("complete-{id}"),
         &format!("index.html?complete={id}"),
-        "SignalField · Download Complete",
+        "IceField · Download Complete",
         440.,
         480.,
     )
@@ -121,7 +121,7 @@ pub async fn open_completion_settings(app: tauri::AppHandle) -> Result<(), Strin
         &app,
         "completion-settings",
         "index.html?completionSettings",
-        "SignalField · Completion Settings",
+        "IceField · Completion Settings",
         465.,
         575.,
     )

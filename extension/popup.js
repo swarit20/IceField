@@ -182,7 +182,7 @@ const parseDomainList = (raw) =>
       button.disabled = false;
       button.dataset.ok = "paused";
       $("connText").textContent = "Paused";
-      button.title = "Capture is off — turn on Capture downloads to link with SignalField";
+      button.title = "Capture is off — turn on Capture downloads to link with IceField";
       if (!storedNotice) notice("");
       return;
     }
@@ -192,10 +192,10 @@ const parseDomainList = (raw) =>
     $("connText").textContent = "Checking…";
     try {
       const reply = await api.runtime.sendMessage({type:"test-connection"});
-      if (!reply?.ok) throw Error(reply?.error || "Start SignalField and check again.");
+      if (!reply?.ok) throw Error(reply?.error || "Start IceField and check again.");
       const live = reply.status === "ready" || reply.desktopReady === true;
       if (!live) {
-        throw Error("SignalField is not running. Open SignalField and click to reconnect.");
+        throw Error("IceField is not running. Open IceField and click to reconnect.");
       }
       button.dataset.ok = "true";
       $("connText").textContent = "Connected";
@@ -205,8 +205,8 @@ const parseDomainList = (raw) =>
     } catch (error) {
       button.dataset.ok = "false";
       $("connText").textContent = "Disconnected";
-      button.title = "Reconnect to SignalField";
-      notice(storedNotice || error.message || "Start SignalField and check again.");
+      button.title = "Reconnect to IceField";
+      notice(storedNotice || error.message || "Start IceField and check again.");
     } finally {
       button.disabled = false;
     }

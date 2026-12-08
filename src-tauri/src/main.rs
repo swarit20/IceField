@@ -62,7 +62,7 @@ fn create_main(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>>
     }
     let mut builder =
         tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
-            .title("SignalField")
+            .title("IceField")
             .inner_size(1100.0, 760.0)
             .min_inner_size(650.0, 510.0)
             .decorations(false)
@@ -137,10 +137,10 @@ fn main() {
                     fn GetLastError() -> u32;
                 }
                 let name: Vec<u16> = "app.swiftfetch.ice-sim\0".encode_utf16().collect();
-                // Windows releases this compatibility lock when SignalField exits.
+                // Windows releases this compatibility lock when IceField exits.
                 let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
                 if handle.is_null() || unsafe { GetLastError() } == 183 {
-                    return Err("Quit the older SwiftFetch from the system tray before opening SignalField.".into());
+                    return Err("Quit the older SwiftFetch from the system tray before opening IceField.".into());
                 }
             }
             #[cfg(windows)]
@@ -160,7 +160,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             if custom_profile.is_none() {
                 if let Err(err) = browser::register_macos_native_messaging() {
-                    eprintln!("[SignalField] macOS native messaging registration failed: {err:#}");
+                    eprintln!("[IceField] macOS native messaging registration failed: {err:#}");
                 }
             }
             let path = profile.join("swiftfetch.sqlite3");
@@ -171,7 +171,7 @@ fn main() {
                     let _ = handle
                         .notification()
                         .builder()
-                        .title("SignalField")
+                        .title("IceField")
                         .body(body)
                         .show();
                 }))?;
@@ -241,12 +241,12 @@ fn main() {
             ));
 
             let show =
-                MenuItem::with_id(app, "restore", "Open SignalField", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit SignalField", true, None::<&str>)?;
+                MenuItem::with_id(app, "restore", "Open IceField", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit IceField", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
             TrayIconBuilder::with_id("swiftfetch-tray")
                 .icon(app.default_window_icon().expect("bundled icon").clone())
-                .tooltip("SignalField")
+                .tooltip("IceField")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -390,7 +390,7 @@ fn main() {
             youtube::enqueue_youtube_download
         ])
         .build(tauri::generate_context!())
-        .expect("SignalField could not start")
+        .expect("IceField could not start")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 tauri::async_runtime::block_on(app.state::<youtube::YoutubeState>().shutdown());

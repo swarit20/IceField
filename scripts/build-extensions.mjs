@@ -8,8 +8,8 @@ mkdirSync("target", {recursive:true});
 const temp = mkdtempSync(resolve("target", "store-extensions-"));
 try {
   for (const [folder, name, firefox] of [
-    ["ChromeWebStore-Submission","SignalField-Chrome-Edge",false],
-    ["FirefoxAMO-Submission","SignalField-Firefox-Zen",true],
+    ["ChromeWebStore-Submission","IceField-Chrome-Edge",false],
+    ["FirefoxAMO-Submission","IceField-Firefox-Zen",true],
   ]) {
     stageExtension(temp, firefox, {stripKey: !firefox});
     const zip = join(temp, name + ".zip");

@@ -13,9 +13,13 @@ use std::{
 fn desktop(host: &Path) -> Result<PathBuf> {
     let dir = host.parent().context("Missing program directory")?;
     #[cfg(windows)]
-    let names = ["SignalField.exe", "SwiftFetch.exe", "SwiftFetch-Ice.exe"];
+    let names = ["IceField.exe", "SignalField.exe", "SwiftFetch.exe", "SwiftFetch-Ice.exe"];
     #[cfg(target_os = "macos")]
     let names = [
+        "../MacOS/IceField",
+        "IceField",
+        "icefield",
+        "IceField.app/Contents/MacOS/IceField",
         "../MacOS/SignalField",
         "SignalField",
         "signalfield",

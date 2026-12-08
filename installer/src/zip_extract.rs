@@ -133,7 +133,7 @@ where
     let (entries, total_bytes) = parse_entries(archive)?;
     if entries.is_empty() || total_bytes == 0 {
         return Err(
-            "Installer payload is empty. Rebuild SignalField Setup before running installation."
+            "Installer payload is empty. Rebuild IceField Setup before running installation."
                 .into(),
         );
     }
@@ -141,7 +141,7 @@ where
     fs::create_dir_all(dest_dir).map_err(|e| {
         if e.raw_os_error() == Some(5) {
             format!(
-                "Access denied creating {}. Choose a user folder such as %LOCALAPPDATA%\\SignalField, or run SignalField Setup as Administrator.",
+                "Access denied creating {}. Choose a user folder such as %LOCALAPPDATA%\\IceField, or run IceField Setup as Administrator.",
                 dest_dir.display()
             )
         } else {
@@ -192,14 +192,14 @@ where
                 let _ = fs::rename(&target, &old_path);
                 File::create(&target).map_err(|e2| {
                     format!(
-                        "Cannot write {} ({e2}). Close SignalField and any open browsers, then retry.",
+                        "Cannot write {} ({e2}). Close IceField and any open browsers, then retry.",
                         target.display()
                     )
                 })?
             }
             Err(e) if e.raw_os_error() == Some(5) => {
                 return Err(format!(
-                    "Access denied writing {}. Choose a user folder such as %LOCALAPPDATA%\\SignalField, or run SignalField Setup as Administrator.",
+                    "Access denied writing {}. Choose a user folder such as %LOCALAPPDATA%\\IceField, or run IceField Setup as Administrator.",
                     target.display()
                 ));
             }
