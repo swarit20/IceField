@@ -467,7 +467,11 @@ export function useDesk(speedTestActive = false) {
       previewBuild && !desktop ? seeded() : blank(),
     ),
     [error, alert] = useState(""),
-    [history, setHistory] = useState<Record<number, number[]>>({}),
+    [history, setHistory] = useState<Record<number, number[]>>(() =>
+      previewBuild && !desktop
+        ? ({ 1: seedSpeedCurve(14e6) } as Record<number, number[]>)
+        : {},
+    ),
     [previewHud, setPreviewHudRaw] = useState<number | null>(null),
     [popupOpen, setPopupOpen] = useState(false);
   const setHud = useCallback((id: number | null) => {
@@ -695,7 +699,7 @@ export function useDesk(speedTestActive = false) {
     setDemo(on);
     setData(on ? seeded() : blank());
     previous.current = null;
-    setHistory({});
+    setHistory(on ? { 1: seedSpeedCurve(14e6) } : {});
     setHud(null);
   }
   function mutate(id: number, fn: (j: Job) => Job) {

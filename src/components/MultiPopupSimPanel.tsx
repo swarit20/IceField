@@ -32,7 +32,7 @@ export function MultiPopupSimPanel({
   theme,
   onThemeChange,
 }: MultiPopupSimPanelProps) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
 
   return (
     <section

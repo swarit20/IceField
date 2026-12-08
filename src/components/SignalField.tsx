@@ -9,7 +9,11 @@ import { Activity, Gauge, LoaderCircle, X } from "lucide-react";
 import { JellyGlassButton } from "./JellyGlassButton";
 import {
   clamp,
+  computeMeshAmplitudeNorm,
   DEFAULT_MESH_LAB_SETTINGS,
+  MESH_TOP_MARGIN_RATIO,
+  MESH_WAVE_AMP,
+  softCeiling,
   type MeshLabSettings,
 } from "./fieldSettings";
 import {
@@ -30,8 +34,7 @@ const U_MAX = 1.38;
 const Z_FAR = 2.65;
 const Z_NEAR = -1.25;
 
-// Tuned artifact-free 3D mesh physics
-const MESH_WAVE_AMP = 0.54;
+// Tuned artifact-free 3D mesh physics (wave amp comes from MESH_WAVE_AMP in fieldSettings)
 const MESH_INPUT_DAMPING = 0.90;
 const MESH_MAX_SLOPE = 0.145;
 const MESH_EDGE_TAPER = 0.11;
@@ -665,23 +668,7 @@ export function SignalField3D({
         const entryTaper =
           smoothstep(-0.04, -0.04 + MESH_EDGE_TAPER, u) *
           (1 - 0.18 * smoothstep(1.0 - MESH_EDGE_TAPER * 0.45, 1.38, u));
-        let activeNorm: number;
-        if (tuning.scaleMode === "soft-log") {
-          const k = 48;
-          const refMbps = Math.max(80, tuning.anchorCeilingMBps * 8);
-          activeNorm = Math.min(
-            1.08,
-            (Math.log1p(spd / k) / Math.log1p(refMbps / k)) * 0.88 * tuning.verticalGain * entryTaper,
-          );
-        } else {
-          const refMbps = Math.max(40, tuning.anchorCeilingMBps * 8);
-          const ratio = spd / refMbps;
-          const scaled =
-            ratio <= 1
-              ? Math.pow(ratio, 0.82) * 0.82
-              : 0.82 + 0.22 * Math.tanh((ratio - 1) * 1.15);
-          activeNorm = Math.min(1.08, scaled * tuning.verticalGain * entryTaper);
-        }
+        const activeNorm = computeMeshAmplitudeNorm(spd, tuning) * entryTaper;
         const dCur = hasCursorBump ? (u - cursorU) * 4.2 : 0;
         const cursorSwell = hasCursorBump ? 0.065 * Math.exp(-(dCur * dCur)) : 0;
         const oceanNorm =
@@ -792,11 +779,13 @@ export function SignalField3D({
         }
       }
 
-      // Unified midpoint-Bezier surface grid stored in pool.px / pool.py
+      // Unified midpoint-Bezier surface grid stored in pool.px / pool.py with
+      // smooth asymptotic per-vertex top-edge protection so waves never clip the tile top.
       const projX = pool.projX;
       const projY = pool.projY;
       const pxs = pool.px;
       const pys = pool.py;
+      const invH = 1 / h;
 
       for (let r = 0; r <= rCount; r++) {
         const ro = r * stride;
@@ -807,8 +796,11 @@ export function SignalField3D({
         for (let c = 0; c <= cCount; c++) {
           const idx = ro + c;
           const sin6 = s6z * pool.colCosTwistRaw[c] + c6z * pool.colSinTwist[c];
+          const baseY = pool.colBaseY[c] + shY;
+          const maxPeakH = Math.max(0.06, baseY * invH - MESH_TOP_MARGIN_RATIO);
+          const hVal = hA[idx] > maxPeakH * 0.74 ? softCeiling(hA[idx], maxPeakH, 0.74) : hA[idx];
           projX[idx] = pool.colBaseX[c] + shX + wAmpX * pool.colA[c] * sin6;
-          projY[idx] = pool.colBaseY[c] + shY - h * hA[idx];
+          projY[idx] = baseY - h * hVal;
         }
         pxs[ro] = projX[ro];
         pys[ro] = projY[ro];

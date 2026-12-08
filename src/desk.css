@@ -2081,17 +2081,34 @@
   padding-top: clamp(6px, 1vh, 10px);
   padding-bottom: 6px;
 }
+.desk.dashboard-window > .build-version-wrap {
+  position: absolute;
+  right: 20px;
+  bottom: 9px;
+  margin: 0;
+}
+.desk.dashboard-window .rail {
+  height: calc(100% - 30px);
+}
+@media (max-width: 790px) {
+  .desk.dashboard-window .rail.rail-open {
+    height: auto;
+  }
+}
 .desk.dashboard-window .deskmain::before {
-  flex: 0 0 2px;
+  flex: 0 0 9px;
+}
+.desk.dashboard-window .deskmain:not(:has(.fit-queue[data-collapsed="true"]))::after {
+  flex: 0 0 34px;
 }
 .desk.dashboard-window .deskheading {
-  margin-bottom: clamp(2px, 0.45vh, 5px);
+  margin-bottom: clamp(7px, calc(0.45vh + 5px), 10px);
 }
 .desk.dashboard-window .telemetry {
-  margin-bottom: 15px;
+  margin-bottom: 17px;
 }
 .desk.dashboard-window .command-strip {
-  margin-bottom: 15px;
+  margin-bottom: 13px;
 }
 .desk.dashboard-window .listtitle {
   margin-bottom: clamp(3px, 0.55vh, 6px);
@@ -2149,8 +2166,9 @@
   align-items: center;
   flex: none;
   margin-top: auto;
-  padding-top: 2px;
-  padding-bottom: 18px;
+  margin-bottom: auto;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 @media (max-height: 825px) {
   .desk.dashboard-window .desk-layout {
@@ -2158,19 +2176,19 @@
     padding-bottom: 6px;
   }
   .desk.dashboard-window .deskmain::before {
-    flex: 0 0 0px;
+    flex: 0 0 7px;
   }
   .desk.dashboard-window .deskheading {
-    margin-bottom: 2px;
+    margin-bottom: 7px;
   }
   .desk.dashboard-window .deskheading h1 {
     font-size: clamp(20px, 2.2vw, 24px);
   }
-  .desk.dashboard-window .telemetry,
-  .desk.dashboard-window .command-strip {
-    margin-bottom: clamp(8px, 1.25vh, 15px);
+  .desk.dashboard-window .telemetry {
+    margin-bottom: clamp(10px, calc(1.25vh + 2px), 17px);
   }
   .desk.dashboard-window .command-strip {
+    margin-bottom: clamp(6px, calc(1.25vh - 2px), 13px);
     padding: 4px 10px;
   }
   .desk.dashboard-window .listtitle {
@@ -2181,8 +2199,10 @@
     padding: 1px 2px 0;
   }
   .desk.dashboard-window .fit-queue[data-collapsed="true"] > .show-more-wrap {
-    padding-top: 2px;
-    padding-bottom: clamp(6px, 1.35vh, 18px);
+    margin-top: auto;
+    margin-bottom: auto;
+    padding-top: 0;
+    padding-bottom: 0;
   }
   .desk.dashboard-window .show-more-pill {
     padding: 3px 12px;

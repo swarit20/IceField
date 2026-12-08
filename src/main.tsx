@@ -34,6 +34,7 @@ import {
   RotateCw,
   Search,
   ShieldCheck,
+  Sliders,
   SlidersHorizontal,
   Square,
   Trash2,
@@ -503,7 +504,8 @@ function App() {
     ),
     [meshSpeedPreset, setMeshSpeedPreset] = useState<MeshSpeedPreset>("live"),
     [meshOverrideBps, setMeshOverrideBps] = useState<number | null>(null),
-    [meshOverrideHistory, setMeshOverrideHistory] = useState<number[]>([]);
+    [meshOverrideHistory, setMeshOverrideHistory] = useState<number[]>([]),
+    [showExtraLabs, setShowExtraLabs] = useState(false);
 
   useEffect(() => {
     if (!d.demo || meshSpeedPreset === "live") {
@@ -1065,6 +1067,19 @@ function App() {
                 SignalField
               </div>
               <div className="head-right">
+                {previewBuild && d.demo && (
+                  <JellyGlassButton
+                    className={
+                      "sim-toggle-pill" + (showExtraLabs ? " is-active" : "")
+                    }
+                    aria-pressed={showExtraLabs}
+                    title="Open Mesh Lab speed controls and popup simulator"
+                    onClick={() => setShowExtraLabs((v) => !v)}
+                  >
+                    <Sliders size={13} aria-hidden="true" />
+                    <span>Mesh Lab</span>
+                  </JellyGlassButton>
+                )}
                 {previewBuild && (
                   <JellyGlassButton
                     className={"sim-toggle-pill" + (d.demo ? " is-active" : "")}
@@ -1263,7 +1278,7 @@ function App() {
                     )}
                   </BandwidthWave>
 
-                {d.demo && (
+                {d.demo && showExtraLabs && (
                   <>
                     <MeshLabPanel
                       settings={meshTuning}
