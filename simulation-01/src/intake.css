@@ -386,12 +386,13 @@
   color: var(--muted);
 }
 .dashboard-window .build-version.is-update {
-  color: #86152d;
+  color: #6b0f1a;
   font-weight: 600;
   cursor: pointer;
 }
 .dashboard-window .build-version.is-update:hover:not(:disabled) {
-  text-shadow: 0 0 7px #fff6f5;
+  color: #4c0519;
+  text-shadow: 0 0 8px rgba(255, 241, 242, 0.88);
 }
 .dashboard-window .telemetry {
   margin-bottom: 22px;
@@ -856,5 +857,5 @@ dialog.intake-panel {
 .dashboard-window .sf-version,.dashboard-window .sf-version:is(:hover,:active,:focus){background:transparent!important;box-shadow:none!important;transform:none!important;border:0!important;border-radius:0!important;transition:none!important;color:#354e5b}
 .sf-version:focus-visible{outline:1px solid #1485a3}
 .dashboard-window .sf-version{text-decoration:none;cursor:pointer}
-.dashboard-window .sf-version.is-update,.dashboard-window .sf-version.is-update:is(:hover,:active,:focus){color:#ac2943!important}
+.dashboard-window .sf-version.is-update,.dashboard-window .sf-version.is-update:is(:hover,:active,:focus){color:#6b0f1a!important}
 .vtip-age{font-variant-numeric:tabular-nums}
