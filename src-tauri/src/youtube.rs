@@ -24,7 +24,7 @@ use crate::media_accel::{
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 const THUMB_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_THUMB_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
@@ -77,7 +77,7 @@ impl fmt::Display for YouTubeError {
             ),
             Self::TimedOut => write!(
                 f,
-                "Timed out after 15 seconds while fetching YouTube video details."
+                "Timed out after 60 seconds while fetching YouTube video details."
             ),
             Self::CommandFailed(msg) => write!(f, "{msg}"),
         }
@@ -913,10 +913,26 @@ async fn ensure_sidecar(
     Err(YouTubeError::EngineMissing(name.to_owned()))
 }
 
+#[cfg(target_os = "macos")]
+fn macos_enriched_path() -> std::ffi::OsString {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        let p = PathBuf::from(extra);
+        if !dirs.iter().any(|d| d == &p) {
+            dirs.push(p);
+        }
+    }
+    std::env::join_paths(dirs).unwrap_or_else(|_| "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin".into())
+}
+
 fn spawn_hidden_command(binary: &Path) -> Command {
     let mut cmd = Command::new(binary);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
+    #[cfg(target_os = "macos")]
+    cmd.env("PATH", macos_enriched_path());
     #[cfg(unix)]
     unsafe {
         // Put child and any subprocesses (ffmpeg/js-runtime) in an isolated process group.
@@ -1013,6 +1029,7 @@ fn build_probe_args(url: &str) -> Vec<String> {
         "-J".to_string(),
         "--no-playlist".to_string(),
         "--no-warnings".to_string(),
+        "--force-ipv4".to_string(),
         "--skip-download".to_string(),
         url.to_string(),
     ]);
@@ -2812,9 +2829,10 @@ mod tests {
 
     #[test]
     fn probe_and_download_args_use_2026_player_client_chain_and_exclude_deprecated() {
-        assert_eq!(PROBE_TIMEOUT, Duration::from_secs(15));
+        assert_eq!(PROBE_TIMEOUT, Duration::from_secs(60));
 
         let probe_args = build_probe_args("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        assert!(probe_args.iter().any(|a| a == "--force-ipv4"));
         let download_args = build_download_args(
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             Path::new("ffmpeg.exe"),
