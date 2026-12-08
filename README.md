@@ -6,7 +6,8 @@
 
 ## Downloads
 
-- **Desktop App (Windows):** [Latest Release (`SignalField-Setup.exe`)](https://github.com/swarit20/SignalField/releases/latest)
+- **macOS (Apple Silicon):** [`SignalField-1.0.8-macOS-Apple-Silicon.dmg`](https://github.com/swarit20/SignalField/releases/download/v1.0.8/SignalField-1.0.8-macOS-Apple-Silicon.dmg)
+- **Windows:** [`SignalField-1.0.8-Windows.exe`](https://github.com/swarit20/SignalField/releases/download/v1.0.8/SignalField-1.0.8-Windows.exe) ([Latest Release](https://github.com/swarit20/SignalField/releases/latest))
 - **Companion Chrome Extension:** [SignalField on Chrome Web Store](https://chromewebstore.google.com/detail/signalfield/odomcleifglpabckcoimdofackljkcne)
 
 ---
@@ -77,3 +78,4 @@ For isolated testing, set `SWIFTFETCH_DATA_DIR` to an absolute writable director
 SignalField bundles `yt-dlp` and `ffmpeg` via Tauri `externalBin` (`bin/yt-dlp` and `bin/ffmpeg`). Large sidecar binaries are ignored in `.gitignore` under `src-tauri/bin/`. Before running `npm run tauri dev` or `npm run tauri build`, place the matching target-triple executables in `src-tauri/bin/`:
 
 - **Windows (`x86_64`):** `yt-dlp-x86_64-pc-windows-msvc.exe` and `ffmpeg-x86_64-pc-windows-msvc.exe`
+- **macOS (Apple Silicon `aarch64`):** `yt-dlp-aarch64-apple-darwin` and `ffmpeg-aarch64-apple-darwin`
