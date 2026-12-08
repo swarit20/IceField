@@ -447,6 +447,8 @@
 :fullscreen .shell.dashboard-window {
   border-radius: 0;
   border: 0;
+  clip-path: none;
+  -webkit-clip-path: none;
 }
 
 .shell.aero.hudwindow {
