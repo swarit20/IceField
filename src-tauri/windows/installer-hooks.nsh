@@ -1,4 +1,4 @@
-!define CHROME_STORE_URL "https://chromewebstore.google.com/detail/odomcleifglpabckcoimdofackljkcne"
+!define CHROME_STORE_URL "https://chromewebstore.google.com/detail/signalfield/odomcleifglpabckcoimdofackljkcne"
 !define MUI_FINISHPAGE_TEXT_LARGE
 !define MUI_FINISHPAGE_TEXT 'Installation complete! Download the Chrome extension from the Chrome Web Store, then check the $\"Connected$\" pill in the top-right bar of SignalField to confirm your browser is linked and ready.'
 !define MUI_FINISHPAGE_LINK "Download Extension from Chrome Web Store"

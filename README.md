@@ -4,6 +4,11 @@
 
 > **100% Local & Private:** SignalField runs completely on your device with zero accounts, zero telemetry, and zero tracking. See [PRIVACY.md](PRIVACY.md).
 
+## Downloads
+
+- **Desktop App (Windows):** [Latest Release (`SignalField-Setup.exe`)](https://github.com/swarit20/SignalField/releases/latest)
+- **Companion Chrome Extension:** [SignalField on Chrome Web Store](https://chromewebstore.google.com/detail/signalfield/odomcleifglpabckcoimdofackljkcne)
+
 ---
 
 ## Screenshots

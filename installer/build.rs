@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 
 const FALLBACK_STORE_URL: &str =
-    "https://chromewebstore.google.com/detail/odomcleifglpabckcoimdofackljkcne";
+    "https://chromewebstore.google.com/detail/signalfield/odomcleifglpabckcoimdofackljkcne";
 
 /// Minimal valid 22-byte empty ZIP End-of-Central-Directory record so `cargo check`
 /// works cleanly even before release artifacts are packaged into `assets/payload.zip`.
