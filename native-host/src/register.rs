@@ -59,6 +59,59 @@ pub fn write_installed_manifests(host: &Path) -> Result<()> {
     }
     Ok(())
 }
+#[cfg(target_os = "macos")]
+const MACOS_CHROMIUM_VENDORS: [&str; 5] = [
+    "Google/Chrome",
+    "BraveSoftware/Brave-Browser",
+    "Microsoft Edge",
+    "Chromium",
+    "Arc/User Data",
+];
+
+#[cfg(target_os = "macos")]
+pub fn macos_chromium_manifest(host: &Path) -> Value {
+    json!({
+        "name": HOST_NAME,
+        "description": "SignalField Native Messaging Host",
+        "path": host,
+        "type": "stdio",
+        "allowed_origins": [
+            format!("chrome-extension://{}/", super::CHROMIUM_ID)
+        ]
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn install_macos_in(host: &Path, app_support_root: &Path, chromium: &Value) -> Result<()> {
+    let firefox = manifest(host, true);
+    let file = format!("{HOST_NAME}.json");
+    for vendor in MACOS_CHROMIUM_VENDORS {
+        save(
+            &app_support_root
+                .join(vendor)
+                .join("NativeMessagingHosts")
+                .join(&file),
+            chromium,
+        )?;
+    }
+    save(
+        &app_support_root
+            .join("Mozilla/NativeMessagingHosts")
+            .join(file),
+        &firefox,
+    )?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn install_macos_app_host(host: &Path) -> Result<()> {
+    let app_support_root = dirs::home_dir()
+        .context("Missing home folder")?
+        .join("Library/Application Support");
+    let chromium = macos_chromium_manifest(host);
+    install_macos_in(host, &app_support_root, &chromium)
+}
+
 pub fn install(host: &Path) -> Result<()> {
     let chromium = manifest(host, false);
     let firefox = manifest(host, true);
@@ -95,24 +148,16 @@ pub fn install(host: &Path) -> Result<()> {
             }
         }
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
     {
-        #[cfg(target_os = "macos")]
-        let (root, vendors, ff) = (
-            dirs::home_dir()
-                .context("Missing home folder")?
-                .join("Library/Application Support"),
-            [
-                "Google/Chrome",
-                "Microsoft Edge",
-                "BraveSoftware/Brave-Browser",
-                "Chromium",
-            ],
-            dirs::home_dir()
-                .unwrap()
-                .join("Library/Application Support/Mozilla/NativeMessagingHosts"),
-        );
-        #[cfg(not(target_os = "macos"))]
+        let root = dirs::home_dir()
+            .context("Missing home folder")?
+            .join("Library/Application Support");
+        let _ = firefox;
+        install_macos_in(host, &root, &chromium)?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
         let (root, vendors, ff) = (
             dirs::config_dir().context("Missing config folder")?,
             [
@@ -161,7 +206,7 @@ pub fn uninstall(host:&Path)->Result<()> {
     #[cfg(target_os="macos")]
     {
         let root=dirs::home_dir().context("Missing home folder")?.join("Library/Application Support");
-        for vendor in ["Google/Chrome","Microsoft Edge","BraveSoftware/Brave-Browser","Chromium","Mozilla"] {
+        for vendor in MACOS_CHROMIUM_VENDORS.into_iter().chain(["Mozilla"]) {
             let file=root.join(vendor).join("NativeMessagingHosts").join(format!("{HOST_NAME}.json"));
             if owned_manifest(&file,host) {fs::remove_file(file)?;}
         }
@@ -214,5 +259,41 @@ mod tests {
                 assert!(m.get("allowed_extensions").is_none());
             }
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_registration_writes_manifest_to_all_chromium_dirs() {
+        let root = std::env::temp_dir().join(format!("sf-macos-reg-{}", uuid::Uuid::new_v4()));
+        let host = Path::new("/Applications/SignalField.app/Contents/MacOS/SignalField");
+        let manifest = macos_chromium_manifest(host);
+        install_macos_in(host, &root, &manifest).unwrap();
+
+        for vendor in [
+            "Google/Chrome",
+            "BraveSoftware/Brave-Browser",
+            "Microsoft Edge",
+            "Chromium",
+            "Arc/User Data",
+        ] {
+            let file = root
+                .join(vendor)
+                .join("NativeMessagingHosts")
+                .join("app.swiftfetch.ice.json");
+            assert!(file.is_file(), "missing manifest for {vendor}");
+            let saved: Value = serde_json::from_reader(fs::File::open(&file).unwrap()).unwrap();
+            assert_eq!(saved["name"], "app.swiftfetch.ice");
+            assert_eq!(saved["description"], "SignalField Native Messaging Host");
+            assert_eq!(
+                saved["path"],
+                "/Applications/SignalField.app/Contents/MacOS/SignalField"
+            );
+            assert_eq!(saved["type"], "stdio");
+            assert_eq!(
+                saved["allowed_origins"],
+                json!(["chrome-extension://odomcleifglpabckcoimdofackljkcne/"])
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
     }
 }

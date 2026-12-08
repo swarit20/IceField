@@ -1950,6 +1950,7 @@ fn two_simultaneous_downloads_run_in_parallel_at_max_speed() {
                         if stream.write_all(&bytes[pos..chunk_end]).is_err() {
                             break;
                         }
+                        std::thread::sleep(Duration::from_millis(3));
                     }
                 });
             }

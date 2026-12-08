@@ -1,3 +1,4 @@
+pub mod host;
 mod ids;
 pub mod ipc;
 pub mod register;

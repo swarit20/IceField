@@ -26,6 +26,12 @@ impl Connections {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn register_macos_native_messaging() -> anyhow::Result<()> {
+    let exe = std::env::current_exe()?;
+    swiftfetch_bridge::register::install_macos_app_host(&exe)
+}
+
 #[tauri::command]
 pub fn browser_connected(state: tauri::State<'_, Connections>) -> Vec<Browser> {
     state.0.lock().unwrap().keys().copied().collect()

@@ -93,6 +93,13 @@ fn restore(app: &tauri::AppHandle) {
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    {
+        let raw_args: Vec<String> = std::env::args().skip(1).collect();
+        if let Some(code) = swiftfetch_bridge::host::try_run_stdio_from_args(&raw_args) {
+            std::process::exit(code);
+        }
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|v| v == "--browser-wake") {
@@ -149,6 +156,12 @@ fn main() {
                         }
                     }
                 });
+            }
+            #[cfg(target_os = "macos")]
+            if custom_profile.is_none() {
+                if let Err(err) = browser::register_macos_native_messaging() {
+                    eprintln!("[SignalField] macOS native messaging registration failed: {err:#}");
+                }
             }
             let path = profile.join("swiftfetch.sqlite3");
             let pool = tauri::async_runtime::block_on(storage::open(&path))?;
